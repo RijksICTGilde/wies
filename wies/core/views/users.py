@@ -33,7 +33,6 @@ from wies.core.forms import (
 )
 from wies.core.models import (
     SUBGROEP_CATEGORY,
-    AccessRequest,
     Colleague,
     ContractPeriod,
     Label,
@@ -41,6 +40,7 @@ from wies.core.models import (
     Suborganization,
 )
 from wies.core.permission_engine import Verb, has_permission
+from wies.core.permissions import may_decide_access_requests
 from wies.core.querysets import (
     annotate_placement_dates,
     annotate_sort_names,
@@ -68,8 +68,6 @@ from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter
 User = get_user_model()
 
 
-# The rest of the open requests folds away behind "Meer tonen", so the user list stays in view.
-ACCESS_REQUESTS_SHOWN = 1
 MOTIVATION_ON_CARD = 80
 
 
@@ -373,27 +371,16 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
         filter sheet render from the same keys, and there is no side panel.
         Above them the open access requests, for whoever decides them."""
         context = self._results_context()
-        rows = self._access_request_rows()
-        for row in rows[ACCESS_REQUESTS_SHOWN:]:
-            row["folded"] = True
-        context["access_request_rows"] = rows
-        context["access_requests_folded"] = len(rows) > ACCESS_REQUESTS_SHOWN
+        context["access_request_rows"] = self._access_request_rows()
         return context
 
     def _access_request_rows(self) -> list[dict]:
         if not may_decide_access_requests(self.request.user):
             return []
-        return _pending_access_request_rows()
-
-
-def may_decide_access_requests(user) -> bool:
-    return has_permission(Verb.UPDATE, AccessRequest(), user)
-
-
-def _pending_access_request_rows() -> list[dict]:
-    access_requests.purge_decided()
-    pending = AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).select_related("suborganization")
-    return [_access_request_row(access_request) for access_request in pending]
+        # No scheduler: reading the open requests is the moment to drop the
+        # decided ones past their retention.
+        access_requests.purge_decided()
+        return [_access_request_row(access_request) for access_request in access_requests.pending()]
 
 
 def _access_request_row(access_request) -> dict:

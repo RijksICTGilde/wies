@@ -25,6 +25,7 @@ from wies.core.permission_engine import (
     Grant,
     Role,
     Verb,
+    has_permission,
     rule,
 )
 from wies.core.roles import (
@@ -164,6 +165,11 @@ rule(
     label="Toegangsaanvragen beoordelen",
     grants=[Grant(Role(ROLE_USER_ADMIN))],
 )
+
+
+def may_decide_access_requests(user) -> bool:
+    return has_permission(UPDATE, AccessRequest(), user)
+
 
 # Nobody: an address is changed on the user form, which is where ``may_change_email``
 # can see the new one and refuse a move to or from a STAFF_EMAILS address.

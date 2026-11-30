@@ -10,6 +10,7 @@ from django.urls import reverse
 from wies.core.forms import AccessRequestApproveForm, AccessRequestForm, AccessRequestRejectForm
 from wies.core.models import AccessRequest, ContractPeriod
 from wies.core.permission_engine import Verb, has_permission
+from wies.core.permissions import may_decide_access_requests
 from wies.core.roles import role_required
 from wies.core.services import access_requests
 from wies.core.services.users import is_allowed_email_domain
@@ -19,7 +20,6 @@ from ._common import hx_redirect
 from .users import (
     access_decision_message,
     create_user_with_contract_period,
-    may_decide_access_requests,
     report_user_created,
 )
 

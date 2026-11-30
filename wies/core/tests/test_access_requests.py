@@ -329,7 +329,7 @@ class AdminAccessPerRoleTest(TestCase):
         self.assertContains(response, "Nora Nieuw")
         self.assertContains(response, REQUESTER_EMAIL)
 
-    def test_list_folds_requests_past_the_first_one(self):
+    def test_list_holds_every_open_request(self):
         for i in range(4):
             make_pending(f"extra{i}@rijksoverheid.nl")
         self.client.force_login(make_user_admin())
@@ -338,8 +338,6 @@ class AdminAccessPerRoleTest(TestCase):
 
         assert "Toegangsaanvragen (5)" in page
         assert page.count(" · aangevraagd ") == 5
-        assert page.count('class="wies-foldable__extra" hidden') == 4
-        assert 'data-action="toggle-folded"' in page
 
     def test_long_motivation_is_cut_in_the_row_and_whole_where_you_decide(self):
         motivation = "Ik begin maandag. " * 20
@@ -353,11 +351,6 @@ class AdminAccessPerRoleTest(TestCase):
         for name in ("access-request-approve", "access-request-reject"):
             with self.subTest(name=name):
                 self.assertContains(self.client.get(reverse(name, args=[public_id])), motivation.strip())
-
-    def test_no_meer_tonen_for_a_single_request(self):
-        self.client.force_login(make_user_admin())
-
-        self.assertNotContains(self.client.get(ADMIN_URL), "toggle-folded")
 
     def test_sidebar_counter_for_user_admin_only_when_pending(self):
         self.client.force_login(make_user_admin())

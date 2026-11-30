@@ -4,6 +4,7 @@ import logging
 import smtplib
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 import requests
 from django.conf import settings
@@ -17,6 +18,9 @@ from wies.core.models import AccessRequest
 from wies.core.services.events import create_event
 from wies.core.services.mattermost import send_ops_message
 from wies.core.services.urls import site_url
+
+if TYPE_CHECKING:
+    from django.db.models import QuerySet
 
 User = get_user_model()
 
@@ -204,10 +208,13 @@ def close_pending_for(user, decided_by, request=None, *, send_mail: bool = True)
 
 
 def purge_decided() -> None:
-    """Drops decided requests past their retention. Run lazily from the user list:
-    there is no scheduler, and the open requests are read there."""
+    """Drops decided requests past their retention."""
     AccessRequest.objects.filter(decided_at__lt=timezone.now() - DECIDED_RETENTION).delete()
 
 
+def pending() -> QuerySet[AccessRequest]:
+    return AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).select_related("suborganization")
+
+
 def pending_count() -> int:
-    return AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).count()
+    return pending().count()

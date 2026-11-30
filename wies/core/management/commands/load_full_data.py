@@ -988,18 +988,13 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
     write("Contract periods assigned")
 
     # ── 4f. Access requests ──────────────────────────────────────────
-    # Three open, one approved and one rejected, so every state of the admin page
-    # and of the no-access page has something to show. Requesters have no account,
-    # so their addresses must not collide with a colleague's. Own random stream,
-    # so the data generated after this stays the same as before it existed.
-    request_rng = random.Random(7)  # noqa: S311
-    user_admin = next(
-        (c.user for c, role in zip(colleagues, roles, strict=True) if role == ROLE_USER_ADMIN),
-        None,
-    )
+    # Four open ones: one more than the user list shows at first. Requesters have
+    # no account, so their addresses must not collide with a colleague's. Own
+    # random stream, so the requests do not shift the data generated after them.
+    request_rng = random.Random(7)  # noqa: S311 (insecure random) — reproducible dummy data, not security
     motivations = ["Ik begin maandag in een nieuw team.", "", "Ik vervang tijdelijk een collega."]
     requesters = []
-    while len(requesters) < 5:  # noqa: PLR2004 (5 = three open, one approved, one rejected)
+    while len(requesters) < 4:  # noqa: PLR2004 (magic value) — the four open requests
         name = generate_name(request_rng)
         email = f"{sanitize_email(name)}.aanvraag@rijksoverheid.nl"
         if email not in used_emails:
@@ -1007,7 +1002,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
             requesters.append((name, email))
     for index, (name, email) in enumerate(requesters):
         first_name, _, last_name = name.partition(" ")
-        access_request = AccessRequest.objects.create(
+        AccessRequest.objects.create(
             email=email,
             first_name=first_name,
             last_name=last_name,
@@ -1015,17 +1010,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
             motivation=motivations[index % len(motivations)],
             created_at=timezone.now() - timedelta(days=index + 1),
         )
-        if index == 3:  # noqa: PLR2004 (the approved one)
-            access_request.status = AccessRequest.Status.APPROVED
-            access_request.created_user = colleagues[0].user
-        elif index == 4:  # noqa: PLR2004 (the rejected one)
-            access_request.status = AccessRequest.Status.REJECTED
-            access_request.decision_note = "Wies is alleen voor medewerkers van ODI."
-        if access_request.status != AccessRequest.Status.PENDING:
-            access_request.decided_by = user_admin
-            access_request.decided_at = access_request.created_at + timedelta(hours=4)
-            access_request.save()
-    write("Access requests: 3 open, 1 approved, 1 rejected")
+    write("Access requests: 4 open")
 
     # ── 5. Assignments ───────────────────────────────────────────────
     assignments = []

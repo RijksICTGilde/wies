@@ -176,7 +176,7 @@ MATTERMOST_TOKEN = os.environ.get("MATTERMOST_TOKEN", "")
 MATTERMOST_WIES_OPS_CHANNEL_URL = os.environ.get("MATTERMOST_WIES_OPS_CHANNEL_URL", "")
 
 # EMAIL settings: ZAD's mail relay ("E-mail versturen") sets SMTP_*. Without it
-# Wies sends no mail and the beheerder gets a mailto link instead.
+# Wies sends no mail.
 EMAIL_ENABLED = bool(os.environ.get("SMTP_HOST"))
 if EMAIL_ENABLED:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

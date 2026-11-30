@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const {
   toggleLongText,
   toggleCard,
-  toggleFolded,
   dismiss,
 } = require("../wies/core/static/js/ui_handlers.js");
 
@@ -61,10 +60,6 @@ function element(className, options) {
       const wanted = selector.replace(".", "");
       return descendants(this).find((n) => hasClass(n, wanted)) || null;
     },
-    querySelectorAll(selector) {
-      const wanted = selector.replace(".", "");
-      return descendants(this).filter((n) => hasClass(n, wanted));
-    },
   };
 }
 
@@ -108,53 +103,6 @@ function cvEntry() {
   );
   return { entry, preview, more, toggle };
 }
-
-// The markup of user_admin.html: open access requests, the ones past the
-// first one folded away, with the toggle under the list.
-function foldedList() {
-  const shown = element("nldd-card");
-  const extras = [
-    element("nldd-card wies-foldable__extra", { hidden: true }),
-    element("nldd-card wies-foldable__extra", { hidden: true }),
-  ];
-  const toggle = element("nldd-button");
-  tree(
-    element("wies-foldable", {
-      children: [
-        element("nldd-container", { children: [shown, ...extras] }),
-        toggle,
-      ],
-    }),
-  );
-  return { shown, extras, toggle };
-}
-
-describe("toggle-folded (access requests past the first one)", () => {
-  it("unfolds the hidden items and folds them back", () => {
-    const { shown, extras, toggle } = foldedList();
-
-    toggleFolded(toggle);
-    assert.ok(extras.every((e) => !e.hidden));
-    assert.ok(!shown.hidden);
-
-    toggleFolded(toggle);
-    assert.ok(extras.every((e) => e.hidden));
-    assert.ok(!shown.hidden);
-  });
-
-  it("says what it will do and what it did", () => {
-    const { toggle } = foldedList();
-
-    toggleFolded(toggle);
-    assert.equal(toggle.getAttribute("text"), "Minder tonen");
-    assert.equal(toggle.getAttribute("start-icon"), "chevron-up");
-    assert.ok(toggle.hasAttribute("expanded"));
-
-    toggleFolded(toggle);
-    assert.equal(toggle.getAttribute("text"), "Meer tonen");
-    assert.ok(!toggle.hasAttribute("expanded"));
-  });
-});
 
 describe("toggle-long-text (a description folded to its first lines)", () => {
   it("lifts the collapse", () => {
