@@ -1,4 +1,4 @@
-"""Access requests: the sheet on the no-access page and the beheer page that decides."""
+"""Access requests: the sheet on the no-access page and the decisions on the user list."""
 
 from django.conf import settings
 from django.contrib import messages
@@ -12,12 +12,16 @@ from wies.core.models import AccessRequest, ContractPeriod
 from wies.core.permission_engine import Verb, has_permission
 from wies.core.roles import role_required
 from wies.core.services import access_requests
-from wies.core.services.dates import datum_nl, local_date
 from wies.core.services.users import is_allowed_email_domain
 from wies.rijksauth.views import FAILED_LOGIN_CLAIMS_SESSION_KEY
 
 from ._common import hx_redirect
-from .users import access_decision_message, create_user_with_contract_period
+from .users import (
+    access_decision_message,
+    create_user_with_contract_period,
+    may_decide_access_requests,
+    report_user_created,
+)
 
 # Set for one page view after a request was stored, so the page says it was sent.
 ACCESS_REQUEST_SENT_SESSION_KEY = "access_request_sent"
@@ -70,61 +74,7 @@ def access_request_create(request):
     )
 
 
-def _may_decide_access_requests(user) -> bool:
-    return has_permission(Verb.UPDATE, AccessRequest(), user)
-
-
-access_request_admin_required = role_required(_may_decide_access_requests)
-
-
-def day_text(moment) -> str:
-    return datum_nl(local_date(moment), "j b")
-
-
-# Both decisions open in the mount the user sheet uses.
-_OPENS_IN_MODAL = {"hx-target": "#userFormModal", "hx-swap": "innerHTML"}
-
-
-def _pending_row(access_request) -> dict:
-    suborganization = access_request.suborganization
-    details = [
-        access_request.email,
-        suborganization.name if suborganization else "Geen onderdeel",
-        f"aangevraagd {day_text(access_request.created_at)}",
-    ]
-    if access_request.motivation:
-        details.append(f"“{access_request.motivation}”")
-    approve_url = reverse("access-request-approve", args=[access_request.public_id])
-    reject_url = reverse("access-request-reject", args=[access_request.public_id])
-    return {
-        "name": access_request.full_name,
-        "details": " · ".join(details),
-        "actions": [
-            {"text": "Goedkeuren", "attrs": {"hx-get": approve_url, **_OPENS_IN_MODAL}},
-            {"text": "E-mailen", "attrs": {"href": f"mailto:{access_request.email}"}},
-            {"text": "Afwijzen", "attrs": {"destructive": "", "hx-get": reject_url, **_OPENS_IN_MODAL}},
-        ],
-    }
-
-
-def _decided_row(request, access_request) -> dict:
-    approved = access_request.status == AccessRequest.Status.APPROVED
-    decider = access_request.decided_by.get_full_name() if access_request.decided_by else "een verwijderde gebruiker"
-    details = [access_request.email, f"door {decider} op {day_text(access_request.decided_at)}"]
-    if access_request.decision_note:
-        details.append(f"Reden: {access_request.decision_note}")
-    actions = []
-    # Without a relay the beheerder sends the approval mail from their own mail program.
-    if approved and not settings.EMAIL_ENABLED:
-        mailto = access_requests.approval_mailto(access_request, request)
-        actions.append({"text": "E-mailen dat er toegang is", "icon": "envelope", "attrs": {"href": mailto}})
-    return {
-        "name": access_request.full_name,
-        "details": " · ".join(details),
-        "status_label": access_request.get_status_display(),
-        "approved": approved,
-        "actions": actions,
-    }
+decide_access_requests_required = role_required(may_decide_access_requests)
 
 
 def _decision_form(form_class, request, mail_label: str, **kwargs):
@@ -137,28 +87,8 @@ def _decision_form(form_class, request, mail_label: str, **kwargs):
     return form
 
 
-@access_request_admin_required
-def access_request_admin(request):
-    access_requests.purge_decided()
-    pending = AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).select_related("suborganization")
-    decided = (
-        AccessRequest.objects.exclude(status=AccessRequest.Status.PENDING)
-        .select_related("decided_by", "created_user")
-        .order_by("-decided_at")
-    )
-    return render(
-        request,
-        "access_request_admin.html",
-        {
-            "pending": [_pending_row(access_request) for access_request in pending],
-            "decided": [_decided_row(request, access_request) for access_request in decided],
-            "retention_days": access_requests.DECIDED_RETENTION.days,
-        },
-    )
-
-
-def _back_to_access_request_admin() -> HttpResponse:
-    return hx_redirect(reverse("access-request-admin"))
+def _back_to_user_list() -> HttpResponse:
+    return hx_redirect(reverse("admin-users"))
 
 
 def _pending_access_request_or_back(request, public_id):
@@ -175,10 +105,10 @@ def _pending_access_request_or_back(request, public_id):
 
 def _already_decided(request, access_request) -> HttpResponse:
     messages.info(request, f"De toegangsaanvraag van {access_request.full_name} is al afgehandeld.")
-    return _back_to_access_request_admin()
+    return _back_to_user_list()
 
 
-@access_request_admin_required
+@decide_access_requests_required
 @permission_required("rijksauth.add_user", raise_exception=True)
 def access_request_approve(request, public_id):
     """Approving is creating the user: the user sheet, prefilled, with the address
@@ -207,16 +137,16 @@ def access_request_approve(request, public_id):
     if request.method == "POST" and form.is_valid():
         mailed = form.cleaned_data.get("send_mail", False)
         if user := create_user_with_contract_period(request, form, mail_access_request=mailed):
-            text = f"{user.first_name} {user.last_name} heeft nu toegang tot Wies."
-            access_decision_message(request, text, user.first_name, mailed=mailed)
-            return _back_to_access_request_admin()
+            report_user_created(request, user, mailed=mailed)
+            return _back_to_user_list()
     return render(
         request,
         "parts/user_form_modal.html",
         {
             "content": form,
             "form_post_url": reverse("access-request-approve", args=[access_request.public_id]),
-            "modal_title": "Toegangsaanvraag goedkeuren",
+            "modal_title": "Nieuwe gebruiker",
+            "motivation": access_request.motivation,
             "form_button_label": "Voeg gebruiker toe",
             "modal_element_id": "userFormModal",
             "target_element_id": "userFormModal",
@@ -224,7 +154,7 @@ def access_request_approve(request, public_id):
     )
 
 
-@access_request_admin_required
+@decide_access_requests_required
 def access_request_reject(request, public_id):
     access_request, decided = _pending_access_request_or_back(request, public_id)
     if decided:
@@ -244,7 +174,7 @@ def access_request_reject(request, public_id):
             access_request.first_name,
             mailed=mailed,
         )
-        return _back_to_access_request_admin()
+        return _back_to_user_list()
     return render(
         request,
         "parts/access_request_reject_modal.html",

@@ -36,48 +36,29 @@
       </p>
     {% endif %}
     </nldd-rich-text>
-    {% if access %}
-      {% set contact %}
-        <p>Heb je een vraag? Mail naar <a href="mailto:wies-odi@rijksoverheid.nl?subject=Toegang%20Wies">wies-odi@rijksoverheid.nl</a>.</p>
-      {% endset %}
+    {% if banner %}
       <nldd-spacer size="16" direction="vertical"></nldd-spacer>
-      {% if access.kind == access_states.REJECTED %}
-        <nldd-banner variant="warning" text="Je aanvraag is afgewezen" supporting-text="Je hebt op {{ requested_on }} toegang aangevraagd. Een gebruikersbeheerder heeft deze aanvraag afgewezen.">
+      <nldd-banner variant="{{ banner.variant }}" {% if banner.icon %}icon="{{ banner.icon }}"{% endif %} text="{{ banner.text }}" supporting-text="{{ banner.supporting_text }}">
+      {% if banner.reason or banner.contact %}
         <nldd-rich-text>
-        {% if access.access_request.decision_note %}
-          <p><strong>Reden:</strong> {{ access.access_request.decision_note }}</p>
+        {% if banner.reason %}
+          <p><strong>Reden:</strong> {{ banner.reason }}</p>
         {% endif %}
-        {{ contact }}
-        </nldd-rich-text>
-        </nldd-banner>
-        <nldd-spacer size="16" direction="vertical"></nldd-spacer>
-      {% endif %}
-      {% if access.may_request %}
-        <nldd-rich-text>
-        {% if access.kind == access_states.REJECTED %}
-          <p>Je kunt opnieuw toegang aanvragen.</p>
-        {% else %}
-          <p>Vraag hier toegang aan. Een gebruikersbeheerder beoordeelt je aanvraag.</p>
+        {% if banner.contact %}
+          <p>Heb je een vraag? Mail naar <a href="mailto:wies-odi@rijksoverheid.nl?subject=Toegang%20Wies">wies-odi@rijksoverheid.nl</a>.</p>
         {% endif %}
         </nldd-rich-text>
-        <nldd-spacer size="16" direction="vertical"></nldd-spacer>
-        <nldd-button appearance="primary" start-icon="person-badge-plus" text="{{ request_button_text }}" hx-get="{{ url('access-request-create') }}" hx-target="#accessRequestModal" hx-swap="innerHTML"></nldd-button>
-        <div id="accessRequestModal"></div>
-      {% elif access.kind == access_states.PENDING and just_sent %}
-        <nldd-banner variant="success" text="Je aanvraag is verstuurd" supporting-text="Een gebruikersbeheerder beoordeelt je aanvraag. Na goedkeuring kun je inloggen."></nldd-banner>
-      {% elif access.kind == access_states.PENDING %}
-        <nldd-banner icon="clock" text="Je aanvraag wacht nog op beoordeling" supporting-text="Je hebt op {{ requested_on }} toegang aangevraagd.">
-        <nldd-rich-text>
-        {{ contact }}
-        </nldd-rich-text>
-        </nldd-banner>
-      {% elif access.kind == access_states.ACCOUNT_EXISTS %}
-        <nldd-banner variant="warning" text="Er bestaat al een account met dit e-mailadres" supporting-text="Dat account hoort bij een andere inlog. Daarom kun je hier geen toegang aanvragen.">
-        <nldd-rich-text>
-        {{ contact }}
-        </nldd-rich-text>
-        </nldd-banner>
       {% endif %}
+      </nldd-banner>
+    {% endif %}
+    {% if request_intro %}
+      <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+      <nldd-rich-text>
+      <p>{{ request_intro }}</p>
+      </nldd-rich-text>
+      <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+      <nldd-button appearance="primary" start-icon="person-badge-plus" text="{{ request_button_text }}" hx-get="{{ url('access-request-create') }}" hx-target="#accessRequestModal" hx-swap="innerHTML"></nldd-button>
+      <div id="accessRequestModal"></div>
     {% endif %}
     <form novalidate
           action="{{ url('logout') }}"

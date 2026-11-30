@@ -16,9 +16,9 @@ if TYPE_CHECKING:
 NL_TIMEZONE = ZoneInfo("Europe/Amsterdam")
 
 
-def local_date(moment: datetime) -> date:
-    """The day a stored moment (UTC) fell on in the Netherlands."""
-    return moment.astimezone(NL_TIMEZONE).date()
+def local_day(moment: datetime) -> str:
+    """The day a stored moment (UTC) fell on in the Netherlands, as "3 nov"."""
+    return datum_nl(moment.astimezone(NL_TIMEZONE).date(), "j b")
 
 
 def datum_nl(datum, fmt="j b Y"):

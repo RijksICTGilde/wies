@@ -2,7 +2,6 @@
 
 import logging
 import smtplib
-import urllib.parse
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -94,7 +93,7 @@ def submit_access_request(claims: dict, cleaned_data: dict, request=None) -> Acc
     return access_request
 
 
-def approval_mail(first_name: str, request=None) -> tuple[str, str]:
+def _approval_mail(first_name: str, request=None) -> tuple[str, str]:
     """Subject and body of the mail that says the account is there."""
     body = (
         f"Hoi {first_name},\n\n"
@@ -103,14 +102,6 @@ def approval_mail(first_name: str, request=None) -> tuple[str, str]:
         "Groet,\nTeam Wies"
     )
     return "Je hebt toegang tot Wies", body
-
-
-def approval_mailto(access_request: AccessRequest, request=None) -> str:
-    """The approval mail as a mailto link, for a beheerder to send when Wies sends no mail."""
-    first_name = (access_request.created_user or access_request).first_name
-    subject, body = approval_mail(first_name, request)
-    query = urllib.parse.urlencode({"subject": subject, "body": body}, quote_via=urllib.parse.quote)
-    return f"mailto:{access_request.email}?{query}"
 
 
 def _rejection_mail(access_request: AccessRequest, request=None) -> tuple[str, str]:
@@ -159,7 +150,7 @@ def _notify_ops(request) -> None:
     """Tells the ops channel there is something to decide. No name or address: the
     channel is wider than the Gebruikersbeheerders."""
     try:
-        send_ops_message(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('access-request-admin'), request)}")
+        send_ops_message(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
     except requests.RequestException, ValueError:
         # The request is stored; the counter in the app still shows it. ValueError:
         # a malformed channel URL, which must not cost the requester a 500.
@@ -193,7 +184,7 @@ def approve(access_request: AccessRequest, created_user, decided_by, request=Non
     decided = _decide(access_request, AccessRequest.Status.APPROVED, decided_by, request, created_user=created_user)
     if decided and send_mail:
         # The name the beheerder confirmed on the user sheet, not the one typed in the request.
-        _mail_after_commit(access_request, *approval_mail(created_user.first_name, request), request)
+        _mail_after_commit(access_request, *_approval_mail(created_user.first_name, request), request)
 
 
 def reject(access_request: AccessRequest, decided_by, note: str = "", request=None, *, send_mail: bool = True) -> bool:
@@ -213,8 +204,8 @@ def close_pending_for(user, decided_by, request=None, *, send_mail: bool = True)
 
 
 def purge_decided() -> None:
-    """Drops decided requests past their retention. Run lazily from the admin page:
-    there is no scheduler, and that page is where they would be seen."""
+    """Drops decided requests past their retention. Run lazily from the user list:
+    there is no scheduler, and the open requests are read there."""
     AccessRequest.objects.filter(decided_at__lt=timezone.now() - DECIDED_RETENTION).delete()
 
 

@@ -1,5 +1,5 @@
 """Access requests: someone without an account asks for one on /geen-toegang/,
-a Gebruikersbeheerder approves or rejects it on /beheer/toegangsaanvragen/."""
+a Gebruikersbeheerder approves or rejects it above the list on /beheer/gebruikers/."""
 
 import re
 import smtplib
@@ -30,7 +30,8 @@ User = get_user_model()
 
 NO_ACCESS_URL = "/geen-toegang/"
 CREATE_URL = "/geen-toegang/aanvragen/"
-ADMIN_URL = "/beheer/toegangsaanvragen/"
+ADMIN_URL = "/beheer/gebruikers/"
+SIDEBAR_COUNTER = '1<span class="wies-visually-hidden"> open toegangsaanvragen</span>'
 REQUESTER_EMAIL = "nieuw@rijksoverheid.nl"
 # What the checked nldd-checkbox-field posts.
 SEND_MAIL = {"send_mail": "on"}
@@ -274,7 +275,6 @@ class AdminAccessPerRoleTest(TestCase):
         setup_roles()
         self.access_request = make_pending()
         self.routes = [
-            ADMIN_URL,
             reverse("access-request-approve", args=[self.access_request.public_id]),
             reverse("access-request-reject", args=[self.access_request.public_id]),
         ]
@@ -325,42 +325,61 @@ class AdminAccessPerRoleTest(TestCase):
 
         response = self.client.get(ADMIN_URL)
 
-        self.assertContains(response, "Open (1)")
+        self.assertContains(response, "Toegangsaanvragen (1)")
         self.assertContains(response, "Nora Nieuw")
         self.assertContains(response, REQUESTER_EMAIL)
+
+    def test_list_shows_three_then_meer_tonen_brings_the_rest(self):
+        for i in range(4):
+            make_pending(f"extra{i}@rijksoverheid.nl")
+        self.client.force_login(make_user_admin())
+
+        page = self.client.get(ADMIN_URL).content.decode()
+        rest = self.client.get(ADMIN_URL, {"alle-aanvragen": "1"}, headers={"hx-request": "true"})
+
+        assert "Toegangsaanvragen (5)" in page
+        assert page.count(" · aangevraagd ") == 3
+        assert 'text="Meer tonen" hx-get="/beheer/gebruikers/?alle-aanvragen=1"' in page
+        assert rest.content.decode().count(" · aangevraagd ") == 2
+        self.assertNotContains(rest, "Meer tonen")
+
+    def test_long_motivation_is_cut_in_the_row_and_whole_where_you_decide(self):
+        motivation = "Ik begin maandag. " * 20
+        self.access_request.motivation = motivation
+        self.access_request.save()
+        self.client.force_login(make_user_admin())
+        public_id = self.access_request.public_id
+
+        self.assertNotContains(self.client.get(ADMIN_URL), motivation)
+        self.assertContains(self.client.get(ADMIN_URL), "Ik begin maandag. Ik begin maandag.")
+        for name in ("access-request-approve", "access-request-reject"):
+            with self.subTest(name=name):
+                self.assertContains(self.client.get(reverse(name, args=[public_id])), motivation.strip())
+
+    def test_no_meer_tonen_for_three_or_fewer(self):
+        self.client.force_login(make_user_admin())
+
+        self.assertNotContains(self.client.get(ADMIN_URL), "alle-aanvragen")
 
     def test_sidebar_counter_for_user_admin_only_when_pending(self):
         self.client.force_login(make_user_admin())
 
-        response = self.client.get(reverse("admin-users"))
-        self.assertContains(response, '1<span class="wies-visually-hidden"> open</span>')
-        self.assertContains(response, "1 toegangsaanvraag wacht op beoordeling")
+        self.assertContains(self.client.get(ADMIN_URL), SIDEBAR_COUNTER)
 
         self.access_request.status = AccessRequest.Status.REJECTED
         self.access_request.decided_at = timezone.now()
         self.access_request.save()
 
-        response = self.client.get(reverse("admin-users"))
-        self.assertContains(response, ADMIN_URL)
-        self.assertNotContains(response, "> open</span>")
-        self.assertNotContains(response, "wacht op beoordeling")
+        response = self.client.get(ADMIN_URL)
+        self.assertNotContains(response, "open toegangsaanvragen</span>")
+        self.assertNotContains(response, "Toegangsaanvragen (")
 
-    def test_no_counter_or_link_for_applicatiebeheerder(self):
-        self.client.force_login(make_staff_user())
-
-        response = self.client.get(reverse("staff-dashboard"))
-
-        assert response.status_code == 200
-        self.assertNotContains(response, ADMIN_URL)
-        self.assertNotContains(response, 'accessible-label="1 open"')
-
-    def test_no_link_for_consultant_or_business_manager(self):
+    def test_other_roles_see_no_counter(self):
+        """The user list itself is a 403 for them."""
         for role, user in self._denied_users().items():
-            if role == "Applicatiebeheerder":
-                continue
             self.client.force_login(user)
             with self.subTest(role=role):
-                self.assertNotContains(self.client.get(reverse("home"), follow=True), ADMIN_URL)
+                self.assertNotContains(self.client.get(reverse("home"), follow=True), "open toegangsaanvragen")
 
 
 @override_settings(ALLOWED_EMAIL_DOMAINS=ALLOWED_DOMAINS, STAFF_EMAILS=[])
@@ -381,7 +400,7 @@ class ApproveTest(TestCase):
 
         self.assertContains(response, 'value="Nora"')
         self.assertContains(response, REQUESTER_EMAIL)
-        self.assertContains(response, "Toegangsaanvraag goedkeuren")
+        self.assertContains(response, "Nieuwe gebruiker")
         # Rendered disabled, so the field does not look editable while the server ignores it.
         assert re.search(r'<nldd-text-field type="email" name="email"[^>]*\sdisabled[\s>]', response.content.decode())
 
@@ -429,14 +448,10 @@ class ApproveTest(TestCase):
         assert User.objects.filter(email__iexact=REQUESTER_EMAIL).count() == 1
         self.assertContains(self.client.get(ADMIN_URL), "is al afgehandeld")
 
-    def test_approved_request_shows_as_decided(self):
+    def test_approved_request_leaves_the_list(self):
         self._post()
 
-        response = self.client.get(ADMIN_URL)
-
-        self.assertContains(response, "Open (0)")
-        self.assertContains(response, "Goedgekeurd")
-        self.assertContains(response, f"mailto:{REQUESTER_EMAIL}?")
+        self.assertNotContains(self.client.get(ADMIN_URL), "Toegangsaanvragen (")
 
     def test_requester_sees_no_form_after_approval(self):
         """The new account on the address wins: no new request on it."""
@@ -608,7 +623,9 @@ class DecisionMailTest(TestCase):
         assert mail.outbox == []
         assert User.objects.filter(email=REQUESTER_EMAIL).exists()
         [message] = get_messages(response.wsgi_request)
-        assert str(message) == "Nora Nieuw heeft nu toegang tot Wies."
+        assert (
+            str(message) == "Gebruiker Nora Nieuw is toegevoegd. De toegangsaanvraag van Nora is daarmee goedgekeurd."
+        )
 
     def test_unchecked_rejecting_mails_nothing(self):
         self._reject("Geen ODI-collega", send_mail="")
@@ -633,7 +650,7 @@ class DecisionMailTest(TestCase):
 
         assert mail.outbox[0].body.startswith("Hoi Noor,")
         [message] = get_messages(response.wsgi_request)
-        assert str(message) == "Noor Nieuwe heeft nu toegang tot Wies. Noor krijgt hierover een e-mail."
+        assert str(message).endswith("van Noor is daarmee goedgekeurd. Noor krijgt hierover een e-mail.")
 
     def test_rejecting_mails_the_reason(self):
         self._reject("Geen ODI-collega")
@@ -672,11 +689,6 @@ class DecisionMailTest(TestCase):
         [message] = get_messages(response.wsgi_request)
         assert str(message).endswith("Nora krijgt hierover een e-mail.")
         assert [m.to for m in mail.outbox] == [[REQUESTER_EMAIL]]
-
-    def test_the_beheer_page_drops_the_mailto(self):
-        self._approve()
-
-        self.assertNotContains(self.client.get(ADMIN_URL), "mailto:" + REQUESTER_EMAIL + "?")
 
     def test_without_the_relay_nothing_is_mailed(self):
         with override_settings(EMAIL_ENABLED=False):

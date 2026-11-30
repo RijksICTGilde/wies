@@ -14,12 +14,20 @@
   <nldd-title size="display-3">
   <h1>Gebruikers</h1>
   </nldd-title>
-  {% set open_requests = pending_access_request_count() %}
-  {% if open_requests %}
+  {% if access_request_rows %}
     <nldd-spacer size="16" direction="vertical"></nldd-spacer>
-    <nldd-banner size="sm" variant="accent" text="{{ open_requests }} {{ 'toegangsaanvraag wacht' if open_requests == 1 else 'toegangsaanvragen wachten' }} op beoordeling">
-    <nldd-button slot="actions" appearance="secondary" text="Bekijk toegangsaanvragen" href="{{ url('access-request-admin') }}"></nldd-button>
-    </nldd-banner>
+    <nldd-title size="display-5">
+    <h2>Toegangsaanvragen ({{ access_request_count }})</h2>
+    </nldd-title>
+    <nldd-spacer size="8" direction="vertical"></nldd-spacer>
+    <nldd-list dividers="always" accessible-label="Open toegangsaanvragen">
+    {% include "parts/access_request_rows.html" %}
+    </nldd-list>
+    {# Otherwise the user list would sit under the heading above. #}
+    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
+    <nldd-title size="display-5">
+    <h2>Alle gebruikers</h2>
+    </nldd-title>
   {% endif %}
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>
   <nldd-toolbar accessible-label="Gebruikers">

@@ -21,7 +21,6 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from wies.core.views.access_requests import (
-    access_request_admin,
     access_request_approve,
     access_request_create,
     access_request_reject,
@@ -121,7 +120,6 @@ urlpatterns = [
     path("beheer/gebruikers/<uuid:public_id>/bewerken/", user_edit, name="user-edit"),
     path("beheer/gebruikers/<uuid:public_id>/verwijderen/", user_delete, name="user-delete"),
     path("beheer/gebruikers/importeren/", user_import_csv, name="user-import-csv"),
-    path("beheer/toegangsaanvragen/", access_request_admin, name="access-request-admin"),
     path(
         "beheer/toegangsaanvragen/<uuid:public_id>/goedkeuren/",
         access_request_approve,

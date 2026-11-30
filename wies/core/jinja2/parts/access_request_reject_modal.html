@@ -7,6 +7,12 @@
 <nldd-button slot="actions" appearance="primary" text="Behoud toegangsaanvraag" data-dismiss-modal></nldd-button>
 <nldd-button slot="actions" appearance="destructive" text="Wijs toegangsaanvraag af" hx-post="{{ form_post_url }}" hx-include="#accessRequestRejectForm" hx-headers='{"X-CSRFToken": "{{ get_csrf_token(request) }}"}' hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
 <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+{% if access_request.motivation %}
+  <nldd-rich-text>
+  <p><strong>Toelichting:</strong> {{ access_request.motivation }}</p>
+  </nldd-rich-text>
+  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+{% endif %}
 <nldd-form>
 <form id="accessRequestRejectForm"
       novalidate

@@ -23,6 +23,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.text import Truncator
 from django.views.generic import View
 
 from wies.core.forms import (
@@ -32,6 +33,7 @@ from wies.core.forms import (
 )
 from wies.core.models import (
     SUBGROEP_CATEGORY,
+    AccessRequest,
     Colleague,
     ContractPeriod,
     Label,
@@ -47,6 +49,7 @@ from wies.core.roles import (
     role_label,
 )
 from wies.core.services import access_requests
+from wies.core.services.dates import local_day
 from wies.core.services.events import create_event
 from wies.core.services.urls import PAGE_PARAM, current_page_url_on, rebuild_url
 from wies.core.services.users import (
@@ -63,6 +66,12 @@ from ._common import CSV_TOO_LARGE_MSG, count_label, csv_too_large, hx_redirect,
 from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter_groups, is_filter_modal_request
 
 User = get_user_model()
+
+
+# The rest of the open requests comes with "Meer tonen", so the user list stays in view.
+ACCESS_REQUESTS_SHOWN = 3
+ALL_ACCESS_REQUESTS_PARAM = "alle-aanvragen"
+MOTIVATION_IN_ROW = 80
 
 
 class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
@@ -88,6 +97,9 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         if is_filter_modal_request(request):
             return filter_modal_response(request, self._filter_groups(self._active_filters()))  # "Meer..."
+        if request.GET.get(ALL_ACCESS_REQUESTS_PARAM):
+            rest = self._access_request_rows()[ACCESS_REQUESTS_SHOWN:]
+            return TemplateResponse(request, "parts/access_request_rows.html", {"access_request_rows": rest})
 
         # The templates nest: the page holds the results, the results hold the
         # rows. Each layer's context builds on the one inside it.
@@ -362,8 +374,48 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
 
     def _page_context(self) -> dict:
         """The results, which is all the full page needs: the toolbar and the
-        filter sheet render from the same keys, and there is no side panel."""
-        return self._results_context()
+        filter sheet render from the same keys, and there is no side panel.
+        Above them the open access requests, for whoever decides them."""
+        context = self._results_context()
+        rows = self._access_request_rows()
+        context["access_request_count"] = len(rows)
+        context["access_request_rows"] = rows[:ACCESS_REQUESTS_SHOWN]
+        if len(rows) > ACCESS_REQUESTS_SHOWN:
+            context["more_access_requests_url"] = f"{reverse('admin-users')}?{ALL_ACCESS_REQUESTS_PARAM}=1"
+        return context
+
+    def _access_request_rows(self) -> list[dict]:
+        if not may_decide_access_requests(self.request.user):
+            return []
+        return _pending_access_request_rows()
+
+
+def may_decide_access_requests(user) -> bool:
+    return has_permission(Verb.UPDATE, AccessRequest(), user)
+
+
+def _pending_access_request_rows() -> list[dict]:
+    access_requests.purge_decided()
+    pending = AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).select_related("suborganization")
+    return [_access_request_row(access_request) for access_request in pending]
+
+
+def _access_request_row(access_request) -> dict:
+    suborganization = access_request.suborganization
+    details = [
+        access_request.email,
+        suborganization.name if suborganization else "Geen onderdeel",
+        f"aangevraagd {local_day(access_request.created_at)}",
+    ]
+    if access_request.motivation:
+        # One line in the row; the whole text is on the approve sheet and the reject modal.
+        details.append(f"“{Truncator(access_request.motivation).chars(MOTIVATION_IN_ROW)}”")
+    return {
+        "name": access_request.full_name,
+        "details": " · ".join(details),
+        "approve_url": reverse("access-request-approve", args=[access_request.public_id]),
+        "reject_url": reverse("access-request-reject", args=[access_request.public_id]),
+    }
 
 
 def _user_list_behind_sheet(request) -> str:
@@ -402,7 +454,7 @@ def user_create(request):
     if request.method == "POST":
         form = UserForm(request.POST, editor=request.user)
         if form.is_valid() and (user := create_user_with_contract_period(request, form)):
-            _report_user_created(request, user)
+            report_user_created(request, user, mailed=settings.EMAIL_ENABLED)
             if "HX-Request" in request.headers:
                 return hx_redirect(_user_list_behind_sheet(request))
             return redirect(_user_list_behind_sheet(request))
@@ -422,7 +474,7 @@ def user_create(request):
     return HttpResponse(status=405)
 
 
-def _report_user_created(request, user: User) -> None:
+def report_user_created(request, user: User, *, mailed: bool) -> None:
     """Also tells the beheerder when adding this user answered their access request."""
     text = f"Gebruiker {user.first_name} {user.last_name} is toegevoegd."
     if not user.access_requests.exists():
@@ -432,7 +484,7 @@ def _report_user_created(request, user: User) -> None:
         request,
         f"{text} De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd.",
         user.first_name,
-        mailed=settings.EMAIL_ENABLED,
+        mailed=mailed,
     )
 
 
