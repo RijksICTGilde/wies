@@ -48,21 +48,21 @@
     <nldd-collection role="list" aria-label="Open toegangsaanvragen" layout="stack" gap="16" max-items="3" show-load-more translations='{"components.collection.load-more-action": "Toon meer aanvragen"}'>
     {% for row in access_request_rows %}
       <nldd-card role="listitem" background="tinted" accessible-label="Toegangsaanvraag van {{ row.name }}">
-      <nldd-container padding="12">
-      <div class="wies-access-request">
-        <nldd-avatar size="40" name="{{ row.name }}" decorative></nldd-avatar>
-        <nldd-rich-text spacing="flat">
-        <p><strong>{{ row.name }}</strong></p>
-        <p class="wies-text-secondary">{{ row.email }} · {{ row.details }}</p>
-        {% if row.motivation %}
-          <p>“{{ row.motivation }}”</p>
-        {% endif %}
-        </nldd-rich-text>
-        <nldd-container layout="row" gap="8" width="fit-content">
-        <nldd-button size="sm" appearance="secondary" start-icon="person-badge-plus" text="Goedkeuren" accessible-label="{{ row.name }} goedkeuren" hx-get="{{ row.approve_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
-        <nldd-button size="sm" appearance="secondary" start-icon="dismiss-circle" text="Afwijzen" accessible-label="{{ row.name }} afwijzen" hx-get="{{ row.reject_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
-        </nldd-container>
-      </div>
+      <nldd-container layout="row" gap="12" padding="12" vertical-alignment="center">
+      <nldd-avatar size="40" name="{{ row.name }}" decorative></nldd-avatar>
+      <nldd-rich-text spacing="flat">
+      <p><strong>{{ row.name }}</strong></p>
+      <p class="wies-text-secondary">{{ row.email }} · {{ row.details }}</p>
+      {% if row.motivation %}
+        <p>“{{ row.motivation }}”</p>
+      {% endif %}
+      </nldd-rich-text>
+      </nldd-container>
+      <nldd-container slot="footer" padding="12" padding-top="0">
+      <nldd-button-group size="sm">
+      <nldd-button appearance="secondary" start-icon="person-badge-plus" text="Goedkeuren" accessible-label="{{ row.name }} goedkeuren" hx-get="{{ row.approve_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+      <nldd-button appearance="secondary" start-icon="dismiss-circle" text="Afwijzen" accessible-label="{{ row.name }} afwijzen" hx-get="{{ row.reject_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+      </nldd-button-group>
       </nldd-container>
       </nldd-card>
     {% endfor %}
