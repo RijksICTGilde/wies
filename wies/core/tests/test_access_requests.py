@@ -178,6 +178,15 @@ class RequesterTest(TestCase):
         self.assertContains(second, "wacht nog op beoordeling")
         self.assertNotContains(second, SHEET_BUTTON)
 
+    def test_sent_banner_says_how_the_decision_reaches_you(self):
+        for enabled, expected in ((True, "meestal per e-mail"), (False, "Log later opnieuw in")):
+            with self.subTest(mail=enabled), override_settings(EMAIL_ENABLED=enabled):
+                AccessRequest.objects.all().delete()
+                self._login_without_account()
+                self._post()
+
+                self.assertContains(self.client.get(NO_ACCESS_URL), expected)
+
     def test_rejected_page_shows_the_reason_and_offers_a_new_request(self):
         make_pending(
             status=AccessRequest.Status.REJECTED, decided_at=timezone.now(), decision_note="Geen ODI-medewerker"

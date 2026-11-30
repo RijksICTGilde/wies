@@ -65,10 +65,17 @@ def _access_banner(access: AccessRequestState, *, just_sent: bool) -> dict | Non
                 "contact": True,
             }
         case AccessState.PENDING if just_sent:
+            # "Meestal": the beheerder can untick the mail.
+            how_you_hear = (
+                "Je krijgt het besluit meestal per e-mail. "
+                "Je kunt ook later opnieuw inloggen om te zien of je toegang hebt."
+                if settings.EMAIL_ENABLED
+                else "Log later opnieuw in om te zien of je toegang hebt."
+            )
             return {
                 "variant": "success",
                 "text": "Je aanvraag is verstuurd",
-                "supporting_text": "Een gebruikersbeheerder beoordeelt je aanvraag. Na goedkeuring kun je inloggen.",
+                "supporting_text": f"Een gebruikersbeheerder beoordeelt je aanvraag. {how_you_hear}",
             }
         case AccessState.PENDING:
             return {
