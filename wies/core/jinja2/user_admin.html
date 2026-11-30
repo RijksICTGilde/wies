@@ -14,21 +14,6 @@
   <nldd-title size="display-3">
   <h1>Gebruikers</h1>
   </nldd-title>
-  {% if access_request_rows %}
-    <nldd-spacer size="16" direction="vertical"></nldd-spacer>
-    <nldd-title size="display-5">
-    <h2>Toegangsaanvragen ({{ access_request_count }})</h2>
-    </nldd-title>
-    <nldd-spacer size="8" direction="vertical"></nldd-spacer>
-    <nldd-list dividers="always" accessible-label="Open toegangsaanvragen">
-    {% include "parts/access_request_rows.html" %}
-    </nldd-list>
-    {# Otherwise the user list would sit under the heading above. #}
-    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
-    <nldd-title size="display-5">
-    <h2>Alle gebruikers</h2>
-    </nldd-title>
-  {% endif %}
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>
   <nldd-toolbar accessible-label="Gebruikers">
   <nldd-toolbar-item slot="start" width="560px" max-width="560px" min-width="240px">
@@ -51,7 +36,49 @@
   <nldd-menu-item slot="overflow" text="Nieuwe gebruiker" icon="plus" hx-get="{{ url('user-create') }}" hx-trigger="select" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-menu-item>
   </nldd-toolbar-item>
   </nldd-toolbar>
-  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% if access_request_rows %}
+    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
+    <nldd-title size="display-5">
+    <h2>Toegangsaanvragen ({{ access_request_rows|length }})</h2>
+    </nldd-title>
+    <nldd-spacer size="8" direction="vertical"></nldd-spacer>
+    {# Requests past the first one fold away; ui_handlers.js toggles them. Both
+       decisions open in the mount the user sheet uses. #}
+    <div class="wies-foldable">
+      <nldd-container role="list" aria-label="Open toegangsaanvragen" gap="16">
+      {% for row in access_request_rows %}
+        <nldd-card role="listitem" background="tinted" accessible-label="Toegangsaanvraag van {{ row.name }}" {%- if row.folded %} class="wies-foldable__extra" hidden{% endif %}>
+        <nldd-container padding="12">
+        <div class="wies-access-request">
+          <nldd-avatar size="40" name="{{ row.name }}" decorative></nldd-avatar>
+          <nldd-rich-text spacing="flat">
+          <p><strong>{{ row.name }}</strong></p>
+          <p class="wies-text-secondary">{{ row.email }} · {{ row.details }}</p>
+          {% if row.motivation %}
+            <p>“{{ row.motivation }}”</p>
+          {% endif %}
+          </nldd-rich-text>
+          <nldd-container layout="row" gap="8" width="fit-content">
+          <nldd-button size="sm" appearance="secondary" start-icon="person-badge-plus" text="Goedkeuren" accessible-label="{{ row.name }} goedkeuren" hx-get="{{ row.approve_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+          <nldd-button size="sm" appearance="secondary" start-icon="dismiss-circle" text="Afwijzen" accessible-label="{{ row.name }} afwijzen" hx-get="{{ row.reject_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+          </nldd-container>
+        </div>
+        </nldd-container>
+        </nldd-card>
+      {% endfor %}
+      </nldd-container>
+      {% if access_requests_folded %}
+        <div class="wies-load-more">
+          <nldd-button appearance="secondary" type="button" start-icon="chevron-down" text="Meer tonen" data-action="toggle-folded"></nldd-button>
+        </div>
+      {% endif %}
+    </div>
+    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
+    {# Otherwise the user list would sit under the heading above. #}
+    <h2 class="wies-visually-hidden">Alle gebruikers</h2>
+  {% else %}
+    <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% endif %}
   {% include "parts/user_results.html" %}
   <div id="userFormModal"></div>
   {# Rendered eagerly: the #filter-form inside is what the search field and chips

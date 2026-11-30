@@ -329,19 +329,17 @@ class AdminAccessPerRoleTest(TestCase):
         self.assertContains(response, "Nora Nieuw")
         self.assertContains(response, REQUESTER_EMAIL)
 
-    def test_list_shows_three_then_meer_tonen_brings_the_rest(self):
+    def test_list_folds_requests_past_the_first_one(self):
         for i in range(4):
             make_pending(f"extra{i}@rijksoverheid.nl")
         self.client.force_login(make_user_admin())
 
         page = self.client.get(ADMIN_URL).content.decode()
-        rest = self.client.get(ADMIN_URL, {"alle-aanvragen": "1"}, headers={"hx-request": "true"})
 
         assert "Toegangsaanvragen (5)" in page
-        assert page.count(" · aangevraagd ") == 3
-        assert 'text="Meer tonen" hx-get="/beheer/gebruikers/?alle-aanvragen=1"' in page
-        assert rest.content.decode().count(" · aangevraagd ") == 2
-        self.assertNotContains(rest, "Meer tonen")
+        assert page.count(" · aangevraagd ") == 5
+        assert page.count('class="wies-foldable__extra" hidden') == 4
+        assert 'data-action="toggle-folded"' in page
 
     def test_long_motivation_is_cut_in_the_row_and_whole_where_you_decide(self):
         motivation = "Ik begin maandag. " * 20
@@ -356,10 +354,10 @@ class AdminAccessPerRoleTest(TestCase):
             with self.subTest(name=name):
                 self.assertContains(self.client.get(reverse(name, args=[public_id])), motivation.strip())
 
-    def test_no_meer_tonen_for_three_or_fewer(self):
+    def test_no_meer_tonen_for_a_single_request(self):
         self.client.force_login(make_user_admin())
 
-        self.assertNotContains(self.client.get(ADMIN_URL), "alle-aanvragen")
+        self.assertNotContains(self.client.get(ADMIN_URL), "toggle-folded")
 
     def test_sidebar_counter_for_user_admin_only_when_pending(self):
         self.client.force_login(make_user_admin())
@@ -403,6 +401,7 @@ class ApproveTest(TestCase):
         self.assertContains(response, "Nieuwe gebruiker")
         # Rendered disabled, so the field does not look editable while the server ignores it.
         assert re.search(r'<nldd-text-field type="email" name="email"[^>]*\sdisabled[\s>]', response.content.decode())
+        assert re.search(r'<nldd-text-field [^>]*name="first_name"[^>]*\sautofocus', response.content.decode())
 
     def test_approve_creates_user_and_colleague_with_roles(self):
         consultant = Group.objects.get(name=ROLE_CONSULTANT)

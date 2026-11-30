@@ -68,10 +68,9 @@ from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter
 User = get_user_model()
 
 
-# The rest of the open requests comes with "Meer tonen", so the user list stays in view.
-ACCESS_REQUESTS_SHOWN = 3
-ALL_ACCESS_REQUESTS_PARAM = "alle-aanvragen"
-MOTIVATION_IN_ROW = 80
+# The rest of the open requests folds away behind "Meer tonen", so the user list stays in view.
+ACCESS_REQUESTS_SHOWN = 1
+MOTIVATION_ON_CARD = 80
 
 
 class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
@@ -97,9 +96,6 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         if is_filter_modal_request(request):
             return filter_modal_response(request, self._filter_groups(self._active_filters()))  # "Meer..."
-        if request.GET.get(ALL_ACCESS_REQUESTS_PARAM):
-            rest = self._access_request_rows()[ACCESS_REQUESTS_SHOWN:]
-            return TemplateResponse(request, "parts/access_request_rows.html", {"access_request_rows": rest})
 
         # The templates nest: the page holds the results, the results hold the
         # rows. Each layer's context builds on the one inside it.
@@ -378,10 +374,10 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
         Above them the open access requests, for whoever decides them."""
         context = self._results_context()
         rows = self._access_request_rows()
-        context["access_request_count"] = len(rows)
-        context["access_request_rows"] = rows[:ACCESS_REQUESTS_SHOWN]
-        if len(rows) > ACCESS_REQUESTS_SHOWN:
-            context["more_access_requests_url"] = f"{reverse('admin-users')}?{ALL_ACCESS_REQUESTS_PARAM}=1"
+        for row in rows[ACCESS_REQUESTS_SHOWN:]:
+            row["folded"] = True
+        context["access_request_rows"] = rows
+        context["access_requests_folded"] = len(rows) > ACCESS_REQUESTS_SHOWN
         return context
 
     def _access_request_rows(self) -> list[dict]:
@@ -403,16 +399,15 @@ def _pending_access_request_rows() -> list[dict]:
 def _access_request_row(access_request) -> dict:
     suborganization = access_request.suborganization
     details = [
-        access_request.email,
         suborganization.name if suborganization else "Geen onderdeel",
         f"aangevraagd {local_day(access_request.created_at)}",
     ]
-    if access_request.motivation:
-        # One line in the row; the whole text is on the approve sheet and the reject modal.
-        details.append(f"“{Truncator(access_request.motivation).chars(MOTIVATION_IN_ROW)}”")
     return {
         "name": access_request.full_name,
+        "email": access_request.email,
         "details": " · ".join(details),
+        # Cut short on the card; the whole text is on the approve sheet and the reject modal.
+        "motivation": Truncator(access_request.motivation).chars(MOTIVATION_ON_CARD),
         "approve_url": reverse("access-request-approve", args=[access_request.public_id]),
         "reject_url": reverse("access-request-reject", args=[access_request.public_id]),
     }

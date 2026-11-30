@@ -134,6 +134,8 @@ def access_request_approve(request, public_id):
     )
     # Disabled: Django takes the initial value and ignores whatever is posted.
     form.fields["email"].disabled = True
+    if request.method == "GET":
+        form.fields["first_name"].widget.attrs["autofocus"] = True
     if request.method == "POST" and form.is_valid():
         mailed = form.cleaned_data.get("send_mail", False)
         if user := create_user_with_contract_period(request, form, mail_access_request=mailed):

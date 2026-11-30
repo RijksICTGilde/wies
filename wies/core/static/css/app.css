@@ -484,6 +484,20 @@ nldd-rich-text > [data-gap="3"] {
   margin-top: var(--primitives-space-4, 4px);
 }
 
+/* An access request card on the user list: the decisions at the end of the
+   row, under the text once the card is too narrow for both. nldd-container
+   has no per-width switch between row and stack. */
+.wies-access-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--primitives-space-12, 12px);
+}
+
+.wies-access-request > nldd-rich-text {
+  flex: 1 1 240px;
+}
+
 /* "Meer tonen" button below a list or card grid. grid-column spans every column
    in the card grid and is ignored in a list, which is not a grid. */
 .wies-load-more {

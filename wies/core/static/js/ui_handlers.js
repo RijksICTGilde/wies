@@ -54,6 +54,19 @@
     if (object) el.setAttribute("accessible-label", text + " " + object);
   }
 
+  // "Meer tonen" under a short list unfolds the items past the first few and
+  // folds them back; the focus stays on the toggle.
+  function toggleFolded(toggle) {
+    var wrapper = toggle.closest(".wies-foldable");
+    if (!wrapper) return;
+    var open = !toggle.hasAttribute("expanded");
+    var extras = wrapper.querySelectorAll(".wies-foldable__extra");
+    for (var i = 0; i < extras.length; i++) extras[i].hidden = !open;
+    toggle.toggleAttribute("expanded", open);
+    toggle.setAttribute("text", open ? "Minder tonen" : "Meer tonen");
+    toggle.setAttribute("start-icon", open ? "chevron-up" : "chevron-down");
+  }
+
   // nldd-notification and nldd-banner announce their dismissal but do not
   // remove themselves. A banner with data-dismiss-cookie stays away: the
   // server leaves it out while the cookie is set.
@@ -77,12 +90,14 @@
     "history-back": goBack,
     "toggle-long-text": toggleLongText,
     "toggle-card": toggleCard,
+    "toggle-folded": toggleFolded,
   };
 
   if (testing) {
     module.exports = {
       toggleLongText: toggleLongText,
       toggleCard: toggleCard,
+      toggleFolded: toggleFolded,
       dismiss: dismiss,
     };
     return;
