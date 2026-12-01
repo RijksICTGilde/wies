@@ -93,7 +93,8 @@ def submit_access_request(claims: dict, cleaned_data: dict, request=None) -> Acc
         request=request,
         context={"email": access_request.email},
     )
-    _notify_ops(request)
+    # No name or address: the channel is wider than the Gebruikersbeheerders.
+    _notify_ops(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
     return access_request
 
 
@@ -139,6 +140,10 @@ def _mail_after_commit(access_request: AccessRequest, subject: str, body: str, r
             # TRY400 (logging.exception in except) suppressed: no traceback, as
             # SMTPRecipientsRefused carries the requester's address; only the type is logged.
             logger.error("Could not mail the access request decision: %s", type(exc).__name__)  # noqa: TRY400
+            _notify_ops(
+                f"Een e-mail over een toegangsaanvraag kon niet worden verstuurd ({type(exc).__name__}). "
+                "Controleer de mailinstellingen van Wies."
+            )
             if request is not None:
                 request.access_request_mail_failed = True
 
@@ -150,15 +155,13 @@ def decision_mail_failed(request) -> bool:
     return getattr(request, "access_request_mail_failed", False)
 
 
-def _notify_ops(request) -> None:
-    """Tells the ops channel there is something to decide. No name or address: the
-    channel is wider than the Gebruikersbeheerders."""
+def _notify_ops(message: str) -> None:
+    """Posts to the ops channel; a Mattermost that fails costs the post, nothing else."""
     try:
-        send_ops_message(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
+        send_ops_message(message)
     except requests.RequestException, ValueError:
-        # The request is stored; the counter in the app still shows it. ValueError:
-        # a malformed channel URL, which must not cost the requester a 500.
-        logger.warning("Could not post the access request notification to Mattermost", exc_info=True)
+        # ValueError: a malformed channel URL, which must not become a 500.
+        logger.warning("Could not post to Mattermost", exc_info=True)
 
 
 def _decide(access_request: AccessRequest, status: str, decided_by, request, **fields) -> bool:

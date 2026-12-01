@@ -680,6 +680,39 @@ class DecisionMailTest(TestCase):
         assert logs.output
         assert REQUESTER_EMAIL not in "\n".join(logs.output)
 
+    def test_a_failing_relay_tells_the_ops_channel_without_name_or_address(self):
+        refused = smtplib.SMTPRecipientsRefused({REQUESTER_EMAIL: (550, b"unknown")})
+        with (
+            patch("django.core.mail.EmailMessage.send", side_effect=refused),
+            patch("wies.core.services.access_requests.send_ops_message") as send_ops_message,
+        ):
+            self._reject()
+
+        [message] = send_ops_message.call_args.args
+        assert "SMTPRecipientsRefused" in message
+        assert REQUESTER_EMAIL not in message
+        assert "Nora" not in message
+
+    def test_a_failing_relay_and_a_failing_mattermost_keep_the_decision(self):
+        with (
+            patch("django.core.mail.EmailMessage.send", side_effect=OSError("relay down")),
+            patch(
+                "wies.core.services.access_requests.send_ops_message", side_effect=requests.RequestException
+            ) as send_ops_message,
+        ):
+            response = self._reject()
+
+        send_ops_message.assert_called_once()
+        assert response["HX-Redirect"] == ADMIN_URL
+        self.access_request.refresh_from_db()
+        assert self.access_request.status == AccessRequest.Status.REJECTED
+
+    def test_a_mail_that_goes_out_posts_nothing(self):
+        with patch("wies.core.services.access_requests.send_ops_message") as send_ops_message:
+            self._reject()
+
+        send_ops_message.assert_not_called()
+
     def test_user_create_sheet_says_the_requester_gets_mail(self):
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
