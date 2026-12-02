@@ -25,7 +25,6 @@ jobs:
     permissions:
       actions: write
       contents: read
-      deployments: write
       packages: write
       pull-requests: write
 
@@ -93,15 +92,26 @@ jobs:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
           deployment-name: ${{ env.DEPLOYMENT_NAME }}
-          delete-github-env: true
-          delete-github-deployments: true
           delete-container: true
           containers: |
             [
               {"org": "rijksictgilde", "name": "wies", "tag": "${{ env.IMAGE_TAG }}"},
               {"org": "rijksictgilde", "name": "wies-worker", "tag": "${{ env.IMAGE_TAG }}"}
             ]
-          delete-pr-comment: true
+
+      # The action only deletes the preview comment on pull_request events.
+      - name: Delete preview comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMENT_HEADER: "## 🚀 Preview Deployment"
+        run: |
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select(.body | startswith(\"${COMMENT_HEADER}\")) | .id" \
+            | while read -r COMMENT_ID; do
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}"
+              done
 
       # Multi-arch note: deletes by tag only; arch-specific untagged manifests
       # would be left for the weekly snok sweep to catch.
