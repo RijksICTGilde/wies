@@ -2,7 +2,7 @@ import html as html_module
 import json
 import re
 from collections import Counter
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
@@ -787,6 +787,10 @@ class PlacementPanelVisibilityTest(TestCase):
         assert '<span class="wies-text-secondary">· Rijks ICT Gilde</span>' in body
 
 
+# Every view and helper the request passes through reads the clock, so freeze
+# it at the source: patching one module's ``timezone`` let the rest drift past
+# the placement's end date.
+@patch("django.utils.timezone.now", Mock(return_value=datetime(2026, 6, 15, 12, tzinfo=UTC)))
 class OwnRoleSheetPermissionTest(TestCase):
     """``?opdracht=&bewerken=<service>`` opens the right sheet for who asks.
 
@@ -826,9 +830,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         url = reverse("home") + f"?opdracht={pl.service.assignment.public_id}&bewerken={pl.service.public_id}"
         return self.client.get(url, headers=self.HX)
 
-    @patch("wies.core.views.placements.timezone")
-    def test_own_row_opens_the_description_sheet_with_the_role_read_only(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_own_row_opens_the_description_sheet_with_the_role_read_only(self):
         # Bob owns the assignment; Alice is only the placed colleague.
         pl = self._placement(owner=self.colleague_bob)
 
@@ -843,9 +845,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         # The back button leads to the opdracht panel, not to a person.
         assert 'back-text="Test"' in body
 
-    @patch("wies.core.views.placements.timezone")
-    def test_owner_gets_the_full_member_form(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_owner_gets_the_full_member_form(self):
         # Bob owns the assignment and holds the Business Manager role, so he may edit every
         # field (ownership alone no longer grants edit rights).
         grant_business_manager(self.user_bob)
@@ -856,9 +856,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Teamlid wijzigen" in body
         assert "Taken wijzigen" not in body
 
-    @patch("wies.core.views.placements.timezone")
-    def test_own_row_menu_says_mijn(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_own_row_menu_says_mijn(self):
         grant_business_manager(self.user_bob)
         pl = self._placement(owner=self.colleague_bob)
         panel = reverse("home") + f"?opdracht={pl.service.assignment.public_id}"
@@ -878,9 +876,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Profiel bekijken" in bob
         assert "Mijn" not in bob
 
-    @patch("wies.core.views.placements.timezone")
-    def test_a_row_without_actions_is_one_link_to_the_person_with_a_chevron(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_a_row_without_actions_is_one_link_to_the_person_with_a_chevron(self):
         grant_business_manager(self.user_bob)
         pl = self._placement(owner=self.colleague_bob)
         panel = reverse("home") + f"?opdracht={pl.service.assignment.public_id}"
@@ -908,9 +904,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Acties voor Alice" in bob
         assert 'icon="chevron-right"' not in bob
 
-    @patch("wies.core.views.placements.timezone")
-    def test_someone_elses_row_stays_the_read_only_panel(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_someone_elses_row_stays_the_read_only_panel(self):
         pl = self._placement(owner=self.colleague_bob)
 
         body = self._sheet(self.user_carol, pl).content.decode()
