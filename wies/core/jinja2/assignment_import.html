@@ -66,9 +66,9 @@
     {% if result and result.errors %}
       <nldd-banner variant="critical" text="{{ 'Niet geïmporteerd' if result.imported else 'Import mislukt' }}" style="margin: 1rem 0;">
       <nldd-rich-text>
-      {% if result.error_rows %}
+      {% if result.annotated_rows %}
         <p>
-          Opdrachten met een fout zijn overgeslagen. Verbeter de rijen in je bestand en upload het volledige bestand opnieuw. <a href="{{ url('assignment-import-errors') }}">Download de rijen met fouten</a>.
+          Opdrachten met een fout zijn overgeslagen. <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
         </p>
       {% endif %}
       <ul>

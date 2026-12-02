@@ -416,18 +416,18 @@ ASSIGNMENT_IMPORT_PERMISSIONS = [
     "rijksauth.add_user",
 ]
 
-# The session key holding the last import's faulty rows, as CSV text, for the download.
+# The session key holding the last import's file with its errors, as CSV text, for the download.
 _IMPORT_ERRORS_SESSION_KEY = "assignment_import_errors"
 
 
 def _import_error_csv(result) -> str:
-    """The skipped rows as CSV, with the upload's own columns and delimiter plus the error column."""
+    """The uploaded file back as CSV, in its own columns and delimiter, plus the error column."""
     out = StringIO()
     writer = csv.DictWriter(
-        out, fieldnames=result["error_fieldnames"], delimiter=result["delimiter"], extrasaction="ignore"
+        out, fieldnames=result["annotated_fieldnames"], delimiter=result["delimiter"], extrasaction="ignore"
     )
     writer.writeheader()
-    writer.writerows(result["error_rows"])
+    writer.writerows(result["annotated_rows"])
     return out.getvalue()
 
 
@@ -458,14 +458,14 @@ def assignment_import_csv(request):
         return failed("Het bestand is geen UTF-8. Sla het op als CSV (UTF-8) en probeer het opnieuw.")
 
     result = create_assignments_from_csv(request.user, csv_content, request=request)
-    if result.get("error_rows"):
+    if result.get("annotated_rows"):
         request.session[_IMPORT_ERRORS_SESSION_KEY] = _import_error_csv(result)
     return render(request, "assignment_import.html", {"result": result})
 
 
 @permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
 def assignment_import_errors(request):
-    """The rows the last import in this session skipped, with what was wrong, as CSV."""
+    """The file of the last import in this session, each skipped row saying why, as CSV."""
     content = request.session.get(_IMPORT_ERRORS_SESSION_KEY)
     if content is None:
         raise Http404

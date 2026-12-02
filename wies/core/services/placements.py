@@ -271,12 +271,14 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     stay: they get no role, and an existing user is linked as is.
 
     The whole file is checked before anything is written. An opdracht with a faulty
-    row is skipped as a whole, the others land. The result's ``error_rows`` hold the
-    skipped opdrachten's rows, each with an ``ERROR_COLUMN``, for the download.
+    row is skipped as a whole, the others land. When anything was skipped, the
+    result's ``annotated_rows`` hold the whole file again, every row in its place
+    with an ``ERROR_COLUMN`` (empty on imported rows), for the download: the row
+    numbers in the errors still point at the right rows there.
     """
     read = _read_assignment_csv(csv_content)
     if isinstance(read, list):
-        return {"success": False, "imported": False, "errors": read, "error_rows": []}
+        return {"success": False, "imported": False, "errors": read, "annotated_rows": []}
     delimiter, fieldnames, headers, raw_rows = read
 
     validator = _RowValidator(creator)
@@ -292,7 +294,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         groups.setdefault(value(COL_NAME), []).append(row)
 
     errors = []
-    error_rows = []
+    reasons: dict[int, str] = {}  # row number → what the error column says
     valid_groups = {}
     for name, rows in groups.items():
         faulty = [row for row in rows if row.errors]
@@ -301,9 +303,14 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
             continue
         first_faulty = faulty[0].number
         for row in rows:
-            errors.extend(f"Rij {row.number}: {error}" for error in row.errors)
-            reason = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
-            error_rows.append({**row.raw, ERROR_COLUMN: reason})
+            errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
+            reasons[row.number] = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
+    errors = [message for _, message in sorted(errors, key=lambda error: error[0])]
+    annotated_rows = (
+        [{**raw, ERROR_COLUMN: reasons.get(number, "")} for number, raw in enumerate(raw_rows, start=2)]
+        if reasons
+        else []
+    )
 
     try:
         with transaction.atomic():
@@ -314,7 +321,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
             "success": False,
             "imported": False,
             "errors": ["Er ging iets mis bij het verwerken van het bestand. Controleer de waarden in het CSV-bestand."],
-            "error_rows": [],
+            "annotated_rows": [],
         }
 
     return {
@@ -322,8 +329,9 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         "imported": True,
         **counts,
         "errors": errors,
-        "error_rows": error_rows,
-        "error_fieldnames": [*fieldnames, ERROR_COLUMN],
+        "annotated_rows": annotated_rows,
+        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
         "delimiter": delimiter,
     }
 

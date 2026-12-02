@@ -409,11 +409,41 @@ class ErrorTest(ImportTestCase):
         result = self.run_import(_csv({"Opdracht - naam": "Fout"}, bad_follow_up))
 
         assert not Assignment.objects.exists()
-        assert [row[ERROR_COLUMN] for row in result["error_rows"]] == [
+        assert [row[ERROR_COLUMN] for row in result["annotated_rows"]] == [
             "opdracht overgeslagen: fout in rij 3",
             "ongeldig e-mailadres 'geen-adres' bij de consultant",
         ]
         assert result["errors"] == ["Rij 3: ongeldig e-mailadres 'geen-adres' bij de consultant"]
+
+    def test_annotated_rows_are_the_whole_file_in_order(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "Ook goed"},
+            )
+            + ",,,,,,,,,,,,,,,\n"  # An empty row keeps its place too.
+        )
+
+        rows = result["annotated_rows"]
+        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout", "Ook goed", ""]
+        assert [row[ERROR_COLUMN] for row in rows] == ["", "ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ", "", ""]
+        # "Rij 3" is the third line of the file, header included.
+        assert result["errors"] == ["Rij 3: ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ"]
+
+    def test_errors_are_listed_in_row_order(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "A"},
+                {"Opdracht - naam": "B", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "A", "Opdracht - einddatum": "nooit"},
+            )
+        )
+
+        assert [error.split(":")[0] for error in result["errors"]] == ["Rij 3", "Rij 4"]
+
+    def test_no_annotated_rows_without_errors(self):
+        assert self.run_import(_csv({}))["annotated_rows"] == []
 
     def test_faulty_opdracht_makes_no_users(self):
         self.assert_skipped(
@@ -487,7 +517,7 @@ class ImportViewTest(ImportTestCase):
 
         assert "Ongeldig bestandstype" in response.content.decode()
 
-    def test_error_rows_download(self):
+    def test_annotated_file_download(self):
         response = self.upload(
             _csv(
                 {"Opdracht - naam": "Goed"},
@@ -503,8 +533,18 @@ class ImportViewTest(ImportTestCase):
         download = self.client.get(reverse("assignment-import-errors"))
         assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_fouten.csv"'
         rows = list(csv.DictReader(StringIO(download.content.decode("utf-8-sig")), delimiter=";"))
-        assert [row["Opdracht - naam"] for row in rows] == ["Fout"]
-        assert "startdatum" in rows[0][ERROR_COLUMN]
+        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout"]
+        assert rows[0][ERROR_COLUMN] == ""
+        assert "startdatum" in rows[1][ERROR_COLUMN]
+
+    def test_reuploading_the_downloaded_file_keeps_one_error_column(self):
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
+        downloaded = self.client.get(reverse("assignment-import-errors")).content
+
+        self.upload(downloaded)
+
+        header = self.client.get(reverse("assignment-import-errors")).content.decode("utf-8-sig").splitlines()[0]
+        assert header.split(",").count(ERROR_COLUMN) == 1
 
     def test_error_download_is_gone_after_a_clean_upload(self):
         self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
