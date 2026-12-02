@@ -10,6 +10,13 @@ This files lists the changes during the lifetime of this project.
 - #868: Show the onderdeel on the person cards in "Wie zit waar?", on the rows in Bezetting and in the team list of an opdracht
 - 885: upgrade NLDD design system from 0.27.1 to 0.28.0 (#880)
 - 883: (internal) one `hx_redirect` helper in `views/_common.py` replaces twelve copies of the HX-Redirect response
+- PR#: opdracht CSV import follows the new format (Dutch column names, first and last name apart), see `docs/opdracht_import_toelichting.md`
+- PR#: opdracht CSV import: a re-upload replaces the opdrachten of earlier uploads; imported opdrachten are marked as OTYS and are read-only in Wies
+- PR#: opdracht CSV import makes a user, without a role, for every business manager and consultant in the file; users stay on a re-upload
+- PR#: opdracht CSV import: a faulty row skips only its opdracht, all errors are shown with their row number and the skipped rows can be downloaded with a `Fout` column
+- PR#: opdracht CSV import accepts organisaties.overheid.nl URLs with and without a trailing slash; an unknown URL is now an error instead of being skipped silently
+- PR#: opdracht CSV import requires the Business Manager and Gebruikersbeheerder roles together
+- PR#: the import page offers the example CSV, the guide (Word) and the OTYS → organisaties.overheid.nl lookup table (Excel) for download
 - 882: a Gebruikersbeheerder can delete their own account without an error; they are logged out right away
 - 881: opening a beheer or business-management page while logged out now leads to the login instead of the "Geen toegang" page
 - 877: remove staging deployment from pipeline

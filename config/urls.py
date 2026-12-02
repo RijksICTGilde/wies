@@ -26,6 +26,7 @@ from wies.core.views.assignments import (
     assignment_delete,
     assignment_edit_view,
     assignment_import_csv,
+    assignment_import_errors,
     assignment_member_delete_view,
     assignment_member_edit_view,
 )
@@ -100,6 +101,7 @@ urlpatterns = [
     path("opdrachten/", RedirectView.as_view(pattern_name="assignment-list", query_string=True)),
     path("opdrachten/invoeren/", assignment_create_sheet, name="assignment-create-sheet"),
     path("opdrachten/importeren/", assignment_import_csv, name="assignment-import-csv"),
+    path("opdrachten/importeren/fouten.csv", assignment_import_errors, name="assignment-import-errors"),
     path("opdrachten/<uuid:public_id>/events/", assignment_events_partial, name="assignment-events-partial"),
     path("opdrachten/<uuid:public_id>/verwijderen/", assignment_delete, name="assignment-delete"),
     path(
