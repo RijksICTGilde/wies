@@ -1,0 +1,54 @@
+name: PR Scheduled Cleanup
+
+# Safety net for PR Cleanup: removes the ZAD deployment of every pr-* environment
+# whose PR is no longer open. Catches what the close event misses: GitHub sends
+# no pull_request event for a PR with a merge conflict, and a ZAD API outage
+# during the close leaves the deployment behind.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "If true, list stale environments without deleting"
+        required: false
+        default: "false"
+
+concurrency:
+  group: pr-scheduled-cleanup
+  cancel-in-progress: false
+
+# Deny by default; the job grants itself the minimum it needs.
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+
+    steps:
+      - name: Clean up stale PR deployments
+        id: cleanup
+        uses: RijksICTGilde/zad-actions/scheduled-cleanup@4217ceaa5c347f3c6d16142b5ad8ab94110c4cdb # v4.4.0
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: wies
+          environment-pattern: "^pr-[0-9]+$"
+          dry-run: ${{ github.event.inputs.dry_run || 'false' }}
+
+      # The action reports what it could not clean only in its log; fail the run
+      # so a deployment that keeps coming back shows up as a red check.
+      - name: Fail when a stale deployment could not be removed
+        if: github.event.inputs.dry_run != 'true'
+        env:
+          STALE: ${{ steps.cleanup.outputs.stale-count }}
+          CLEANED: ${{ steps.cleanup.outputs.cleaned-count }}
+        run: |
+          if [ "${CLEANED:-0}" -lt "${STALE:-0}" ]; then
+            echo "::error::Cleaned ${CLEANED:-0} of ${STALE:-0} stale PR environments; see the log above"
+            exit 1
+          fi
