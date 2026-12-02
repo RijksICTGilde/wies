@@ -165,16 +165,11 @@ jobs:
 
     permissions:
       contents: read
-      deployments: write
       pull-requests: write
-
-    environment:
-      name: pr-${{ needs.context.outputs.pr_number }}
-      url: ${{ steps.deploy.outputs.url }}
 
     steps:
       # A PR can be merged while this run is in flight; deploying then
-      # would re-create the environment PR Cleanup just deleted.
+      # would re-create the deployment PR Cleanup just deleted.
       - name: Check PR is still open
         id: prstate
         env:
