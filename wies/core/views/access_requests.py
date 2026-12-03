@@ -13,15 +13,11 @@ from wies.core.permission_engine import Verb, has_permission
 from wies.core.permissions import may_decide_access_requests
 from wies.core.roles import role_required
 from wies.core.services import access_requests
-from wies.core.services.users import is_allowed_email_domain
+from wies.core.services.users import is_allowed_email_domain, send_welcome_mail
 from wies.rijksauth.views import FAILED_LOGIN_CLAIMS_SESSION_KEY
 
 from ._common import hx_redirect
-from .users import (
-    create_user_with_contract_period,
-    report_user_created,
-    report_with_mail,
-)
+from .users import MAIL_FAILED, create_user_with_contract_period
 
 # Set for one page view after a request was stored, so the page says it was sent.
 ACCESS_REQUEST_SENT_SESSION_KEY = "access_request_sent"
@@ -122,7 +118,16 @@ def access_request_approve(request, public_id):
     if request.method == "GET":
         form.fields["first_name"].widget.attrs["autofocus"] = True
     if request.method == "POST" and form.is_valid() and (user := create_user_with_contract_period(request, form)):
-        report_user_created(request, user, form)
+        text = (
+            f"Gebruiker {user.first_name} {user.last_name} is toegevoegd. "
+            f"De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd."
+        )
+        if not form.cleaned_data["send_mail"]:
+            messages.success(request, text)
+        elif send_welcome_mail(user, request):
+            messages.success(request, f"{text} {user.first_name} krijgt hierover een e-mail.")
+        else:
+            messages.warning(request, f"{text} {MAIL_FAILED.format(first_name=user.first_name)}")
         return _back_to_user_list()
     return render(
         request,
@@ -150,13 +155,14 @@ def access_request_reject(request, public_id):
         note = form.cleaned_data["decision_note"]
         if not access_requests.reject(access_request, request.user, note, request=request):
             return _already_decided(request, access_request)
-        mailed = form.cleaned_data["send_mail"]
-        report_with_mail(
-            request,
-            f"De toegangsaanvraag van {access_request.full_name} is afgewezen.",
-            access_request.first_name,
-            mail_sent=access_requests.send_rejection_mail(access_request, request) if mailed else None,
-        )
+        text = f"De toegangsaanvraag van {access_request.full_name} is afgewezen."
+        first_name = access_request.first_name
+        if not form.cleaned_data["send_mail"]:
+            messages.success(request, text)
+        elif access_requests.send_rejection_mail(access_request, request):
+            messages.success(request, f"{text} {first_name} krijgt hierover een e-mail.")
+        else:
+            messages.warning(request, f"{text} {MAIL_FAILED.format(first_name=first_name)}")
         return _back_to_user_list()
     return render(
         request,

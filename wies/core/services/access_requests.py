@@ -1,8 +1,10 @@
 """Access requests: someone without an account asks for one, a Gebruikersbeheerder decides."""
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import requests
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.urls import reverse
@@ -11,10 +13,13 @@ from django.utils import timezone
 from wies.core.models import AccessRequest
 from wies.core.services import mail
 from wies.core.services.events import create_event
+from wies.core.services.mattermost import send_ops_message
 from wies.core.services.urls import site_url
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
+
+logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
@@ -82,7 +87,11 @@ def submit_access_request(claims: dict, cleaned_data: dict, request=None) -> Acc
         context={"email": access_request.email},
     )
     # No name or address: the channel is wider than the Gebruikersbeheerders.
-    mail.notify_ops(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
+    try:
+        send_ops_message(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
+    except requests.RequestException, ValueError:
+        # The request is stored; a Mattermost that fails costs the post, not a 500.
+        logger.warning("Could not post to Mattermost", exc_info=True)
     return access_request
 
 

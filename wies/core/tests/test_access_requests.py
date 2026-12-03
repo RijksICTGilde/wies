@@ -55,7 +55,7 @@ class RequesterTest(TestCase):
     """The anonymous visitor whose login found no account."""
 
     def setUp(self):
-        patcher = patch("wies.core.services.mail.send_ops_message")
+        patcher = patch("wies.core.services.access_requests.send_ops_message")
         self.send_ops_message = patcher.start()
         self.addCleanup(patcher.stop)
 

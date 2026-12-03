@@ -21,18 +21,13 @@ def send(to: str, subject: str, body: str) -> bool:
         # TRY400 (logging.exception in except) suppressed: no traceback, as
         # SMTPRecipientsRefused carries the address; only the type is logged.
         logger.error("Could not send a mail: %s", type(exc).__name__)  # noqa: TRY400
-        notify_ops(
-            f"Een e-mail van Wies kon niet worden verstuurd ({type(exc).__name__}). "
-            "Controleer de mailinstellingen van Wies."
-        )
+        try:
+            send_ops_message(
+                f"Een e-mail van Wies kon niet worden verstuurd ({type(exc).__name__}). "
+                "Controleer de mailinstellingen van Wies."
+            )
+        except requests.RequestException, ValueError:
+            # ValueError: a malformed channel URL, which must not become a 500.
+            logger.warning("Could not post to Mattermost", exc_info=True)
         return False
     return True
-
-
-def notify_ops(message: str) -> None:
-    """Posts to the ops channel; a Mattermost that fails costs the post, nothing else."""
-    try:
-        send_ops_message(message)
-    except requests.RequestException, ValueError:
-        # ValueError: a malformed channel URL, which must not become a 500.
-        logger.warning("Could not post to Mattermost", exc_info=True)

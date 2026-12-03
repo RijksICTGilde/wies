@@ -72,6 +72,7 @@ User = get_user_model()
 MOTIVATION_ON_CARD = 80
 ACCESS_REQUESTS_LISTED = 50
 WELCOME_MAIL_LABEL = "Stuur de nieuwe gebruiker een e-mail dat er toegang is"
+MAIL_FAILED = "De e-mail aan {first_name} kon niet worden verstuurd. Laat het {first_name} zelf weten."
 
 
 class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
@@ -440,7 +441,16 @@ def user_create(request):
         form = UserCreateForm(request.POST, editor=request.user)
         form.offer_mail(WELCOME_MAIL_LABEL)
         if form.is_valid() and (user := create_user_with_contract_period(request, form)):
-            report_user_created(request, user, form)
+            text = f"Gebruiker {user.first_name} {user.last_name} is toegevoegd."
+            # create_user approves a pending request for this address.
+            if user.access_requests.exists():
+                text += f" De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd."
+            if not form.cleaned_data["send_mail"]:
+                messages.success(request, text)
+            elif send_welcome_mail(user, request):
+                messages.success(request, f"{text} {user.first_name} krijgt hierover een e-mail.")
+            else:
+                messages.warning(request, f"{text} {MAIL_FAILED.format(first_name=user.first_name)}")
             if "HX-Request" in request.headers:
                 return hx_redirect(_user_list_behind_sheet(request))
             return redirect(_user_list_behind_sheet(request))
@@ -458,27 +468,6 @@ def user_create(request):
             },
         )
     return HttpResponse(status=405)
-
-
-def report_user_created(request, user: User, form) -> None:
-    """Sends the welcome mail when ticked, and also tells the beheerder when adding
-    this user answered their access request."""
-    mail_sent = send_welcome_mail(user, request) if form.cleaned_data["send_mail"] else None
-    text = f"Gebruiker {user.first_name} {user.last_name} is toegevoegd."
-    if user.access_requests.exists():
-        text += f" De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd."
-    report_with_mail(request, text, user.first_name, mail_sent=mail_sent)
-
-
-def report_with_mail(request, text: str, first_name: str, *, mail_sent: bool | None) -> None:
-    """The beheerder's message, saying whether the mail went out; None: none was asked for."""
-    if mail_sent is None:
-        messages.success(request, text)
-    elif not mail_sent:
-        failed = f"De e-mail aan {first_name} kon niet worden verstuurd. Laat het {first_name} zelf weten."
-        messages.warning(request, f"{text} {failed}")
-    else:
-        messages.success(request, f"{text} {first_name} krijgt hierover een e-mail.")
 
 
 def create_user_with_contract_period(request, form) -> User | None:
