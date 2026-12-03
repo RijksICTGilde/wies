@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- PR: the times under "Recente taken" on the Database page are Dutch local time instead of UTC
+- 897: the times under "Recente taken" on the Database page are Dutch local time instead of UTC
 - tbd
 
 ## 2026-12-03
