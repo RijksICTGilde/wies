@@ -7,6 +7,10 @@ This files lists the changes during the lifetime of this project.
 - 853: (migration)(add env vars) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers
 - 853: a new access request posts a link in the Mattermost ops channel, and a decision mail that could not be sent posts a warning there
 - 853: with a mail relay the person gets the decision by mail, unless the beheerder unticks it
+- tbd
+
+## 2026-12-03
+
 - 694: text editor with formatting (Markdown) for the opdracht description, "Wie we zoeken" and "Taken"
 - 694: your profile updates right after a save
 - 694: (accessibility) a screen reader announces the "Opdrachtgever(s)" error with the picker
