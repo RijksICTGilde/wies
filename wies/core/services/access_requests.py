@@ -1,34 +1,22 @@
 """Access requests: someone without an account asks for one, a Gebruikersbeheerder decides."""
 
-import logging
-import smtplib
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import TYPE_CHECKING
 
-import requests
-from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.mail import EmailMessage
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from wies.core.models import AccessRequest
+from wies.core.services import mail
 from wies.core.services.events import create_event
-from wies.core.services.mattermost import send_ops_message
 from wies.core.services.urls import site_url
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
 User = get_user_model()
-
-logger = logging.getLogger(__name__)
-
-# Decided requests hold a name and free text of someone who may never get an
-# account (docs/privacy.md); the audit event outlives them.
-DECIDED_RETENTION = timedelta(days=90)
 
 
 class AccessState:
@@ -94,74 +82,8 @@ def submit_access_request(claims: dict, cleaned_data: dict, request=None) -> Acc
         context={"email": access_request.email},
     )
     # No name or address: the channel is wider than the Gebruikersbeheerders.
-    _notify_ops(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
+    mail.notify_ops(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
     return access_request
-
-
-def _approval_mail(first_name: str, request=None) -> tuple[str, str]:
-    """Subject and body of the mail that says the account is there."""
-    body = (
-        f"Hoi {first_name},\n\n"
-        f"Je hebt nu toegang tot Wies. Log in via {site_url(reverse('login'), request)}\n\n"
-        "Heb je een vraag? Antwoord dan op deze e-mail.\n\n"
-        "Groet,\nTeam Wies"
-    )
-    return "Je hebt toegang tot Wies", body
-
-
-def _rejection_mail(access_request: AccessRequest, request=None) -> tuple[str, str]:
-    reason = f"De reden: {access_request.decision_note}\n\n" if access_request.decision_note else ""
-    body = (
-        f"Hoi {access_request.first_name},\n\n"
-        "Een gebruikersbeheerder heeft je toegangsaanvraag voor Wies afgewezen.\n\n"
-        f"{reason}"
-        f"Je kunt opnieuw toegang aanvragen via {site_url(reverse('login'), request)}\n\n"
-        "Heb je een vraag? Antwoord dan op deze e-mail.\n\n"
-        "Groet,\nTeam Wies"
-    )
-    return "Je toegangsaanvraag voor Wies is afgewezen", body
-
-
-def _mail_after_commit(access_request: AccessRequest, subject: str, body: str, request=None) -> None:
-    """Sent once the decision is stored; a relay that fails costs the mail, not the decision.
-
-    The failure is marked on ``request`` (see ``decision_mail_failed``). The commit
-    comes before the view reads it: reject runs outside a transaction, approve at the
-    end of the user's.
-    """
-    if not settings.EMAIL_ENABLED:
-        return
-    message = EmailMessage(subject, body, to=[access_request.email], reply_to=[settings.EMAIL_REPLY_TO])
-
-    def send() -> None:
-        try:
-            message.send()
-        except (smtplib.SMTPException, OSError) as exc:
-            # TRY400 (logging.exception in except) suppressed: no traceback, as
-            # SMTPRecipientsRefused carries the requester's address; only the type is logged.
-            logger.error("Could not mail the access request decision: %s", type(exc).__name__)  # noqa: TRY400
-            _notify_ops(
-                f"Een e-mail over een toegangsaanvraag kon niet worden verstuurd ({type(exc).__name__}). "
-                "Controleer de mailinstellingen van Wies."
-            )
-            if request is not None:
-                request.access_request_mail_failed = True
-
-    transaction.on_commit(send)
-
-
-def decision_mail_failed(request) -> bool:
-    """Whether the relay refused a decision mail sent during this request."""
-    return getattr(request, "access_request_mail_failed", False)
-
-
-def _notify_ops(message: str) -> None:
-    """Posts to the ops channel; a Mattermost that fails costs the post, nothing else."""
-    try:
-        send_ops_message(message)
-    except requests.RequestException, ValueError:
-        # ValueError: a malformed channel URL, which must not become a 500.
-        logger.warning("Could not post to Mattermost", exc_info=True)
 
 
 def _decide(access_request: AccessRequest, status: str, decided_by, request, **fields) -> bool:
@@ -181,38 +103,40 @@ def _decide(access_request: AccessRequest, status: str, decided_by, request, **f
         object_id=access_request.id,
         user=decided_by,
         request=request,
-        # No decision_note: free text about someone, kept on the request for its retention only.
+        # No decision_note: free text about someone, kept on the request only.
         context={"status": status},
     )
     return True
 
 
-def approve(access_request: AccessRequest, created_user, decided_by, request=None, *, send_mail: bool = True) -> None:
-    decided = _decide(access_request, AccessRequest.Status.APPROVED, decided_by, request, created_user=created_user)
-    if decided and send_mail:
-        # The name the beheerder confirmed on the user sheet, not the one typed in the request.
-        _mail_after_commit(access_request, *_approval_mail(created_user.first_name, request), request)
+def approve(access_request: AccessRequest, created_user, decided_by, request=None) -> None:
+    _decide(access_request, AccessRequest.Status.APPROVED, decided_by, request, created_user=created_user)
 
 
-def reject(access_request: AccessRequest, decided_by, note: str = "", request=None, *, send_mail: bool = True) -> bool:
+def reject(access_request: AccessRequest, decided_by, note: str = "", request=None) -> bool:
     """False when another beheerder decided first."""
-    if not _decide(access_request, AccessRequest.Status.REJECTED, decided_by, request, decision_note=note):
-        return False
-    if send_mail:
-        _mail_after_commit(access_request, *_rejection_mail(access_request, request), request)
-    return True
+    return _decide(access_request, AccessRequest.Status.REJECTED, decided_by, request, decision_note=note)
 
 
-def close_pending_for(user, decided_by, request=None, *, send_mail: bool = True) -> None:
+def send_rejection_mail(access_request: AccessRequest, request=None) -> bool:
+    """False when the relay refused it."""
+    reason = f"De reden: {access_request.decision_note}\n\n" if access_request.decision_note else ""
+    body = (
+        f"Hoi {access_request.first_name},\n\n"
+        "Een gebruikersbeheerder heeft je toegangsaanvraag voor Wies afgewezen.\n\n"
+        f"{reason}"
+        f"Je kunt opnieuw toegang aanvragen via {site_url(reverse('login'), request)}\n\n"
+        "Heb je een vraag? Antwoord dan op deze e-mail.\n\n"
+        "Groet,\nTeam Wies"
+    )
+    return mail.send(access_request.email, "Je toegangsaanvraag voor Wies is afgewezen", body)
+
+
+def close_pending_for(user, decided_by, request=None) -> None:
     """A user created by hand (sheet or CSV) answers a pending request on their address."""
     pending = AccessRequest.objects.filter(email__iexact=user.email, status=AccessRequest.Status.PENDING).first()
     if pending is not None:
-        approve(pending, user, decided_by, request, send_mail=send_mail)
-
-
-def purge_decided() -> None:
-    """Drops decided requests past their retention."""
-    AccessRequest.objects.filter(decided_at__lt=timezone.now() - DECIDED_RETENTION).delete()
+        approve(pending, user, decided_by, request)
 
 
 def pending() -> QuerySet[AccessRequest]:

@@ -46,7 +46,7 @@ def no_access(request):
 
 
 _REQUEST_INTROS = {
-    AccessState.FORM: "Vraag hier toegang aan. Een gebruikersbeheerder beoordeelt je aanvraag.",
+    AccessState.FORM: "Vraag hier toegang aan als je bij ODI werkt. Een gebruikersbeheerder beoordeelt je aanvraag.",
     AccessState.REJECTED: "Je kunt opnieuw toegang aanvragen.",
 }
 

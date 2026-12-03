@@ -39,7 +39,7 @@
   {% if access_request_rows %}
     <nldd-spacer size="24" direction="vertical"></nldd-spacer>
     <nldd-title size="display-5">
-    <h2>Toegangsaanvragen ({{ access_request_rows|length }})</h2>
+    <h2>Toegangsaanvragen ({{ pending_access_request_count(request) }})</h2>
     </nldd-title>
     <nldd-spacer size="8" direction="vertical"></nldd-spacer>
     {# The collection shows the first three and its own "Toon meer" the rest.

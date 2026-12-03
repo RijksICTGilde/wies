@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import NamedTuple
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
@@ -424,20 +425,32 @@ class AccessRequestForm(NlddFormMixin, forms.ModelForm):
         self.fields["last_name"].widget.attrs["autocomplete"] = "family-name"
 
 
-class AccessRequestApproveForm(UserForm):
-    """The user sheet, plus whether the requester gets the approval mail."""
+class MailCheckboxMixin(forms.Form):
+    """Whether the person gets a mail about what the beheerder just did."""
 
     send_mail = forms.BooleanField(required=False, initial=True)
 
+    def offer_mail(self, label: str) -> None:
+        """Shown but switched off without a relay, so the beheerder sees no mail goes out."""
+        field = self.fields["send_mail"]
+        field.label = label
+        if not settings.EMAIL_ENABLED:
+            field.label = f"{label} (Wies kan nu geen e-mail versturen)"
+            field.disabled = True
+            field.initial = False
 
-class AccessRequestRejectForm(NlddFormMixin, forms.Form):
+
+class UserCreateForm(MailCheckboxMixin, UserForm):
+    """The new-user sheet, plus the welcome mail."""
+
+
+class AccessRequestRejectForm(MailCheckboxMixin, NlddFormMixin, forms.Form):
     decision_note = forms.CharField(
         label="Reden",
         required=False,
         max_length=500,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
-    send_mail = forms.BooleanField(required=False, initial=True)
 
 
 class UserDeleteForm(NlddFormMixin, forms.Form):

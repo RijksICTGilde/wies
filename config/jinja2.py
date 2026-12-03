@@ -21,7 +21,6 @@ from wies.core.editables import (
 )
 from wies.core.form_mixins import DATE_FORMAT_HINT, KNOWN_SUFFIX, end_date_known, wire_field_errors
 from wies.core.inline_edit.jinja import inline_edit, inline_edit_form
-from wies.core.permissions import may_decide_access_requests
 from wies.core.roles import role_label
 from wies.core.services import access_requests
 from wies.core.services.dates import NL_TIMEZONE, datum_nl
@@ -46,8 +45,8 @@ def datetime_nl(dt, fmt="%Y-%m-%d %H:%M:%S"):
 
 
 def pending_access_request_count(request) -> int:
-    """The counter on Gebruikers in the admin sidebar: 0 for whoever does not decide them."""
-    return access_requests.pending_count() if may_decide_access_requests(request.user) else 0
+    """The counter on Gebruikers in the admin sidebar, which only Gebruikersbeheerders see."""
+    return access_requests.pending_count()
 
 
 def json_attr(value) -> str:

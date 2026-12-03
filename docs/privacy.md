@@ -63,7 +63,6 @@ Wij bewaren jouw persoonsgegevens niet langer dan noodzakelijk is voor de doelei
 ze zijn verzameld. Gegevens over afgeronde plaatsingen en opdrachten worden bewaard zolang dit
 nodig is voor de bedrijfsvoering en verantwoording. Dat geldt ook voor je contracturen per periode:
 die blijven bewaard na je vertrek, zodat de bezetting van eerdere jaren te verantwoorden is.
-Een toegangsaanvraag bewaren we tot 90 dagen nadat een gebruikersbeheerder erover heeft beslist.
 
 ## Cookies en tracking
 

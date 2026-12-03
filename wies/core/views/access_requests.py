@@ -7,7 +7,7 @@ from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from wies.core.forms import AccessRequestApproveForm, AccessRequestForm, AccessRequestRejectForm
+from wies.core.forms import AccessRequestForm, AccessRequestRejectForm, UserCreateForm
 from wies.core.models import AccessRequest, ContractPeriod
 from wies.core.permission_engine import Verb, has_permission
 from wies.core.permissions import may_decide_access_requests
@@ -18,9 +18,9 @@ from wies.rijksauth.views import FAILED_LOGIN_CLAIMS_SESSION_KEY
 
 from ._common import hx_redirect
 from .users import (
-    access_decision_message,
     create_user_with_contract_period,
     report_user_created,
+    report_with_mail,
 )
 
 # Set for one page view after a request was stored, so the page says it was sent.
@@ -77,16 +77,6 @@ def access_request_create(request):
 decide_access_requests_required = role_required(may_decide_access_requests)
 
 
-def _decision_form(form_class, request, mail_label: str, **kwargs):
-    """The approve or reject form; the mail checkbox only when Wies can send mail."""
-    form = form_class(request.POST if request.method == "POST" else None, **kwargs)
-    if settings.EMAIL_ENABLED:
-        form.fields["send_mail"].label = mail_label
-    else:
-        del form.fields["send_mail"]
-    return form
-
-
 def _back_to_user_list() -> HttpResponse:
     return hx_redirect(reverse("admin-users"))
 
@@ -125,22 +115,15 @@ def access_request_approve(request, public_id):
         "email": access_request.email,
         "suborganization": access_request.suborganization,
     }
-    form = _decision_form(
-        AccessRequestApproveForm,
-        request,
-        f"Stuur {access_request.first_name} een e-mail dat er toegang is",
-        initial=initial,
-        editor=request.user,
-    )
+    form = UserCreateForm(request.POST if request.method == "POST" else None, initial=initial, editor=request.user)
+    form.offer_mail(f"Stuur {access_request.first_name} een e-mail dat er toegang is")
     # Disabled: Django takes the initial value and ignores whatever is posted.
     form.fields["email"].disabled = True
     if request.method == "GET":
         form.fields["first_name"].widget.attrs["autofocus"] = True
-    if request.method == "POST" and form.is_valid():
-        mailed = form.cleaned_data.get("send_mail", False)
-        if user := create_user_with_contract_period(request, form, mail_access_request=mailed):
-            report_user_created(request, user, mailed=mailed)
-            return _back_to_user_list()
+    if request.method == "POST" and form.is_valid() and (user := create_user_with_contract_period(request, form)):
+        report_user_created(request, user, form)
+        return _back_to_user_list()
     return render(
         request,
         "parts/user_form_modal.html",
@@ -161,20 +144,18 @@ def access_request_reject(request, public_id):
     access_request, decided = _pending_access_request_or_back(request, public_id)
     if decided:
         return decided
-    form = _decision_form(
-        AccessRequestRejectForm, request, f"Stuur {access_request.first_name} een e-mail met de afwijzing"
-    )
+    form = AccessRequestRejectForm(request.POST if request.method == "POST" else None)
+    form.offer_mail(f"Stuur {access_request.first_name} een e-mail met de afwijzing")
     if request.method == "POST" and form.is_valid():
-        mailed = form.cleaned_data.get("send_mail", False)
-        if not access_requests.reject(
-            access_request, request.user, form.cleaned_data["decision_note"], request=request, send_mail=mailed
-        ):
+        note = form.cleaned_data["decision_note"]
+        if not access_requests.reject(access_request, request.user, note, request=request):
             return _already_decided(request, access_request)
-        access_decision_message(
+        mailed = form.cleaned_data["send_mail"]
+        report_with_mail(
             request,
             f"De toegangsaanvraag van {access_request.full_name} is afgewezen.",
             access_request.first_name,
-            mailed=mailed,
+            mail_sent=access_requests.send_rejection_mail(access_request, request) if mailed else None,
         )
         return _back_to_user_list()
     return render(

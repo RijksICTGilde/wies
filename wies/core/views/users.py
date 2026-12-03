@@ -3,7 +3,6 @@
 from collections import Counter
 from functools import cached_property
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import permission_required
@@ -28,6 +27,7 @@ from django.views.generic import View
 
 from wies.core.forms import (
     ContractPeriodForm,
+    UserCreateForm,
     UserDeleteForm,
     UserForm,
 )
@@ -59,6 +59,7 @@ from wies.core.services.users import (
     contract_period_snapshot,
     create_user,
     create_users_from_csv,
+    send_welcome_mail,
     update_user,
 )
 
@@ -69,6 +70,8 @@ User = get_user_model()
 
 
 MOTIVATION_ON_CARD = 80
+ACCESS_REQUESTS_LISTED = 50
+WELCOME_MAIL_LABEL = "Stuur de nieuwe gebruiker een e-mail dat er toegang is"
 
 
 class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
@@ -377,10 +380,9 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
     def _access_request_rows(self) -> list[dict]:
         if not may_decide_access_requests(self.request.user):
             return []
-        # No scheduler: reading the open requests is the moment to drop the
-        # decided ones past their retention.
-        access_requests.purge_decided()
-        return [_access_request_row(access_request) for access_request in access_requests.pending()]
+        # A cap well above what anyone works through, so a flood cannot tie up the worker.
+        pending = access_requests.pending()[:ACCESS_REQUESTS_LISTED]
+        return [_access_request_row(access_request) for access_request in pending]
 
 
 def _access_request_row(access_request) -> dict:
@@ -419,7 +421,8 @@ def user_create(request):
         return HttpResponseForbidden()
 
     if request.method == "GET":
-        form = UserForm(editor=request.user)
+        form = UserCreateForm(editor=request.user)
+        form.offer_mail(WELCOME_MAIL_LABEL)
         form.fields["first_name"].widget.attrs["autofocus"] = True
         return render(
             request,
@@ -434,9 +437,10 @@ def user_create(request):
             },
         )
     if request.method == "POST":
-        form = UserForm(request.POST, editor=request.user)
+        form = UserCreateForm(request.POST, editor=request.user)
+        form.offer_mail(WELCOME_MAIL_LABEL)
         if form.is_valid() and (user := create_user_with_contract_period(request, form)):
-            report_user_created(request, user, mailed=settings.EMAIL_ENABLED)
+            report_user_created(request, user, form)
             if "HX-Request" in request.headers:
                 return hx_redirect(_user_list_behind_sheet(request))
             return redirect(_user_list_behind_sheet(request))
@@ -456,33 +460,28 @@ def user_create(request):
     return HttpResponse(status=405)
 
 
-def report_user_created(request, user: User, *, mailed: bool) -> None:
-    """Also tells the beheerder when adding this user answered their access request."""
+def report_user_created(request, user: User, form) -> None:
+    """Sends the welcome mail when ticked, and also tells the beheerder when adding
+    this user answered their access request."""
+    mail_sent = send_welcome_mail(user, request) if form.cleaned_data["send_mail"] else None
     text = f"Gebruiker {user.first_name} {user.last_name} is toegevoegd."
-    if not user.access_requests.exists():
-        messages.success(request, text)
-        return
-    access_decision_message(
-        request,
-        f"{text} De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd.",
-        user.first_name,
-        mailed=mailed,
-    )
+    if user.access_requests.exists():
+        text += f" De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd."
+    report_with_mail(request, text, user.first_name, mail_sent=mail_sent)
 
 
-def access_decision_message(request, text: str, first_name: str, *, mailed: bool) -> None:
-    """The beheerder's message after a decision on an access request, saying
-    whether the mail went out."""
-    if not mailed:
+def report_with_mail(request, text: str, first_name: str, *, mail_sent: bool | None) -> None:
+    """The beheerder's message, saying whether the mail went out; None: none was asked for."""
+    if mail_sent is None:
         messages.success(request, text)
-    elif access_requests.decision_mail_failed(request):
+    elif not mail_sent:
         failed = f"De e-mail aan {first_name} kon niet worden verstuurd. Laat het {first_name} zelf weten."
         messages.warning(request, f"{text} {failed}")
     else:
         messages.success(request, f"{text} {first_name} krijgt hierover een e-mail.")
 
 
-def create_user_with_contract_period(request, form, *, mail_access_request: bool = True) -> User | None:
+def create_user_with_contract_period(request, form) -> User | None:
     """Creates the user and, when filled in, its first contract period.
 
     One transaction: a period that does not validate (the colleague may be an
@@ -500,7 +499,6 @@ def create_user_with_contract_period(request, form, *, mail_access_request: bool
             groups=form.cleaned_data.get("groups"),
             suborganization=form.cleaned_data.get("suborganization"),
             request=request,
-            mail_access_request=mail_access_request,
         )
         if hours:
             period = ContractPeriod(
@@ -859,5 +857,5 @@ def user_import_csv(request):
 
         result = create_users_from_csv(request.user, csv_content, request=request)
 
-        return render(request, "user_import.html", {"result": result, "email_enabled": settings.EMAIL_ENABLED})
+        return render(request, "user_import.html", {"result": result})
     return HttpResponse(status=405)

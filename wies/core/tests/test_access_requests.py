@@ -3,7 +3,6 @@ a Gebruikersbeheerder approves or rejects it above the list on /beheer/gebruiker
 
 import re
 import smtplib
-from datetime import timedelta
 from unittest.mock import patch
 
 import requests
@@ -11,13 +10,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from wies.core.models import AccessRequest, Colleague, Event, Suborganization
 from wies.core.roles import ROLE_BUSINESS_MANAGER, ROLE_CONSULTANT, ROLE_USER_ADMIN, setup_roles
-from wies.core.services.access_requests import DECIDED_RETENTION, approve, reject
+from wies.core.services.access_requests import approve, reject
 from wies.core.services.users import create_user, create_users_from_csv
 from wies.core.tests.role_helpers import (
     STAFF_EMAIL,
@@ -56,7 +55,7 @@ class RequesterTest(TestCase):
     """The anonymous visitor whose login found no account."""
 
     def setUp(self):
-        patcher = patch("wies.core.services.access_requests.send_ops_message")
+        patcher = patch("wies.core.services.mail.send_ops_message")
         self.send_ops_message = patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -348,6 +347,17 @@ class AdminAccessPerRoleTest(TestCase):
         assert "Toegangsaanvragen (5)" in page
         assert page.count(" · aangevraagd ") == 5
 
+    def test_list_is_capped_but_the_count_is_not(self):
+        for i in range(3):
+            make_pending(f"extra{i}@rijksoverheid.nl")
+        self.client.force_login(make_user_admin())
+
+        with patch("wies.core.views.users.ACCESS_REQUESTS_LISTED", 2):
+            page = self.client.get(ADMIN_URL).content.decode()
+
+        assert "Toegangsaanvragen (4)" in page
+        assert page.count(" · aangevraagd ") == 2
+
     def test_long_motivation_is_cut_in_the_row_and_whole_where_you_decide(self):
         motivation = "Ik begin maandag. " * 20
         self.access_request.motivation = motivation
@@ -568,33 +578,14 @@ class RejectTest(TestCase):
         assert self.access_request.created_user is None
         assert Event.objects.filter(object_type="AccessRequest", action="update").count() == 1
 
-    def test_decided_requests_past_retention_are_purged_on_list_load(self):
-        now = timezone.now()
-        old = make_pending(
-            "oud@rijksoverheid.nl",
-            status=AccessRequest.Status.REJECTED,
-            decided_at=now - DECIDED_RETENTION - timedelta(days=1),
-        )
-        recent = make_pending(
-            "recent@rijksoverheid.nl",
-            status=AccessRequest.Status.APPROVED,
-            decided_at=now - DECIDED_RETENTION + timedelta(days=1),
-        )
-        old_pending = make_pending("wacht@rijksoverheid.nl", created_at=now - timedelta(days=200))
-
-        response = self.client.get(ADMIN_URL)
-
-        assert response.status_code == 200
-        assert not AccessRequest.objects.filter(pk=old.pk).exists()
-        assert AccessRequest.objects.filter(pk=recent.pk).exists()
-        assert AccessRequest.objects.filter(pk=old_pending.pk).exists()
-        assert AccessRequest.objects.filter(pk=self.access_request.pk).exists()
-
 
 @override_settings(ALLOWED_EMAIL_DOMAINS=ALLOWED_DOMAINS, STAFF_EMAILS=[])
 @override_settings(EMAIL_ENABLED=True, SITE_BASE_URL="https://wies.example")
 class DecisionMailTest(TestCase):
-    """With the ZAD mail relay configured, the person hears the decision by mail."""
+    """With the ZAD mail relay configured, the person hears the decision by mail,
+    and a user added by hand can get the same welcome mail."""
+
+    DECISIONS = ("access-request-approve", "access-request-reject")
 
     def setUp(self):
         setup_roles()
@@ -603,18 +594,23 @@ class DecisionMailTest(TestCase):
 
     def _approve(self, **mail):
         url = reverse("access-request-approve", args=[self.access_request.public_id])
-        with self.captureOnCommitCallbacks(execute=True):
-            return self.client.post(url, {"first_name": "Nora", "last_name": "Nieuw", **(mail or SEND_MAIL)})
+        return self.client.post(url, {"first_name": "Nora", "last_name": "Nieuw", **(mail or SEND_MAIL)})
 
     def _reject(self, note="", **mail):
         url = reverse("access-request-reject", args=[self.access_request.public_id])
-        with self.captureOnCommitCallbacks(execute=True):
-            return self.client.post(url, {"decision_note": note, **(mail or SEND_MAIL)})
+        return self.client.post(url, {"decision_note": note, **(mail or SEND_MAIL)})
+
+    def _create_user(self, email=REQUESTER_EMAIL, **mail):
+        data = {"first_name": "Nora", "last_name": "Nieuw", "email": email}
+        return self.client.post(reverse("user-create"), data | (mail or SEND_MAIL))
 
     def test_the_mail_checkbox_is_checked_by_default(self):
-        for name in ("access-request-approve", "access-request-reject"):
-            with self.subTest(name=name):
-                response = self.client.get(reverse(name, args=[self.access_request.public_id]))
+        urls = [reverse(name, args=[self.access_request.public_id]) for name in self.DECISIONS] + [
+            reverse("user-create")
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
 
                 assert re.search(r'<nldd-checkbox-field name="send_mail"[^>]*\schecked', response.content.decode())
 
@@ -646,8 +642,7 @@ class DecisionMailTest(TestCase):
 
     def test_the_approval_mail_uses_the_name_the_beheerder_confirmed(self):
         url = reverse("access-request-approve", args=[self.access_request.public_id])
-        with self.captureOnCommitCallbacks(execute=True):
-            response = self.client.post(url, {"first_name": "Noor", "last_name": "Nieuwe", **SEND_MAIL})
+        response = self.client.post(url, {"first_name": "Noor", "last_name": "Nieuwe", **SEND_MAIL})
 
         assert mail.outbox[0].body.startswith("Hoi Noor,")
         [message] = get_messages(response.wsgi_request)
@@ -673,7 +668,7 @@ class DecisionMailTest(TestCase):
         refused = smtplib.SMTPRecipientsRefused({REQUESTER_EMAIL: (550, b"unknown")})
         with (
             patch("django.core.mail.EmailMessage.send", side_effect=refused),
-            self.assertLogs("wies.core.services.access_requests", "WARNING") as logs,
+            self.assertLogs("wies.core.services.mail", "WARNING") as logs,
         ):
             self._reject()
 
@@ -684,7 +679,7 @@ class DecisionMailTest(TestCase):
         refused = smtplib.SMTPRecipientsRefused({REQUESTER_EMAIL: (550, b"unknown")})
         with (
             patch("django.core.mail.EmailMessage.send", side_effect=refused),
-            patch("wies.core.services.access_requests.send_ops_message") as send_ops_message,
+            patch("wies.core.services.mail.send_ops_message") as send_ops_message,
         ):
             self._reject()
 
@@ -697,7 +692,7 @@ class DecisionMailTest(TestCase):
         with (
             patch("django.core.mail.EmailMessage.send", side_effect=OSError("relay down")),
             patch(
-                "wies.core.services.access_requests.send_ops_message", side_effect=requests.RequestException
+                "wies.core.services.mail.send_ops_message", side_effect=requests.RequestException
             ) as send_ops_message,
         ):
             response = self._reject()
@@ -708,33 +703,74 @@ class DecisionMailTest(TestCase):
         assert self.access_request.status == AccessRequest.Status.REJECTED
 
     def test_a_mail_that_goes_out_posts_nothing(self):
-        with patch("wies.core.services.access_requests.send_ops_message") as send_ops_message:
+        with patch("wies.core.services.mail.send_ops_message") as send_ops_message:
             self._reject()
 
         send_ops_message.assert_not_called()
 
     def test_user_create_sheet_says_the_requester_gets_mail(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            response = self.client.post(
-                reverse("user-create"),
-                {"first_name": "Nora", "last_name": "Nieuw", "email": REQUESTER_EMAIL},
-            )
+        response = self._create_user()
 
         [message] = get_messages(response.wsgi_request)
         assert str(message).endswith("Nora krijgt hierover een e-mail.")
         assert [m.to for m in mail.outbox] == [[REQUESTER_EMAIL]]
 
-    def test_without_the_relay_nothing_is_mailed(self):
-        with override_settings(EMAIL_ENABLED=False):
-            self._approve()
+    def test_user_create_sheet_without_request_sends_the_welcome_mail(self):
+        response = self._create_user("ander@rijksoverheid.nl")
+
+        [sent] = mail.outbox
+        assert sent.to == ["ander@rijksoverheid.nl"]
+        assert sent.subject == "Je hebt toegang tot Wies"
+        assert "Je bent toegevoegd aan Wies" in sent.body
+        [message] = get_messages(response.wsgi_request)
+        assert str(message) == "Gebruiker Nora Nieuw is toegevoegd. Nora krijgt hierover een e-mail."
+
+    def test_unchecked_user_create_mails_nothing(self):
+        self._create_user("ander@rijksoverheid.nl", send_mail="")
 
         assert mail.outbox == []
 
-    def test_without_the_relay_there_is_no_mail_checkbox(self):
-        with override_settings(EMAIL_ENABLED=False):
-            response = self.client.get(reverse("access-request-approve", args=[self.access_request.public_id]))
+    def test_csv_import_mails_nothing(self):
+        admin = User.objects.get(email="beheerder@rijksoverheid.nl")
+        create_users_from_csv(admin, f"first_name,last_name,email\nNora,Nieuw,{REQUESTER_EMAIL}\n")
 
-        self.assertNotContains(response, 'name="send_mail"')
+        assert mail.outbox == []
+
+    def _warning_after_failing_relay(self, decide):
+        with patch("django.core.mail.EmailMessage.send", side_effect=OSError("relay down")):
+            response = decide()
+        [message] = get_messages(response.wsgi_request)
+        assert message.level_tag == "warning"
+        assert str(message).endswith("De e-mail aan Nora kon niet worden verstuurd. Laat het Nora zelf weten.")
+
+    def test_rejecting_with_a_failing_relay_says_the_mail_did_not_go_out(self):
+        self._warning_after_failing_relay(self._reject)
+
+    def test_approving_with_a_failing_relay_says_the_mail_did_not_go_out(self):
+        self._warning_after_failing_relay(self._approve)
+
+        assert User.objects.filter(email=REQUESTER_EMAIL).exists()
+
+    def test_without_the_relay_nothing_is_mailed(self):
+        with override_settings(EMAIL_ENABLED=False):
+            self._approve()
+            self._create_user("ander@rijksoverheid.nl")
+
+        assert mail.outbox == []
+
+    def test_without_the_relay_the_mail_checkbox_is_off_and_says_why(self):
+        urls = [reverse(name, args=[self.access_request.public_id]) for name in self.DECISIONS] + [
+            reverse("user-create")
+        ]
+        with override_settings(EMAIL_ENABLED=False):
+            for url in urls:
+                with self.subTest(url=url):
+                    html = self.client.get(url).content.decode()
+
+                    [checkbox] = re.findall(r'<nldd-checkbox-field name="send_mail"[^>]*>', html)
+                    assert " disabled" in checkbox
+                    assert " checked" not in checkbox
+                    assert "(Wies kan nu geen e-mail versturen)" in checkbox
 
 
 class AccessRequestPublicIdTest(TestCase):
@@ -760,36 +796,3 @@ class AccessRequestPublicIdTest(TestCase):
             with self.subTest(name=name):
                 url = reverse(name, args=["00000000-0000-0000-0000-000000000000"])
                 assert self.client.get(url).status_code == 404
-
-
-@override_settings(EMAIL_ENABLED=True, SITE_BASE_URL="https://wies.example")
-class DecisionMailFailureTest(TransactionTestCase):
-    """A real commit, so the mail is tried before the beheerder's message is written."""
-
-    def setUp(self):
-        setup_roles()
-        self.client.force_login(make_user_admin())
-        self.access_request = make_pending()
-
-    def _post(self, name, data):
-        url = reverse(name, args=[self.access_request.public_id])
-        with patch("django.core.mail.EmailMessage.send", side_effect=OSError("relay down")):
-            response = self.client.post(url, {**data, **SEND_MAIL})
-        [message] = get_messages(response.wsgi_request)
-        return message
-
-    def test_rejecting_says_the_mail_did_not_go_out(self):
-        message = self._post("access-request-reject", {"decision_note": ""})
-
-        assert message.level_tag == "warning"
-        assert str(message) == (
-            "De toegangsaanvraag van Nora Nieuw is afgewezen. "
-            "De e-mail aan Nora kon niet worden verstuurd. Laat het Nora zelf weten."
-        )
-
-    def test_approving_says_the_mail_did_not_go_out(self):
-        message = self._post("access-request-approve", {"first_name": "Nora", "last_name": "Nieuw"})
-
-        assert message.level_tag == "warning"
-        assert str(message).endswith("De e-mail aan Nora kon niet worden verstuurd. Laat het Nora zelf weten.")
-        assert User.objects.filter(email=REQUESTER_EMAIL).exists()

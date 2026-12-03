@@ -223,9 +223,8 @@ integriteit van informatieverwerkende systemen, behoren zo snel mogelijk
 bewaartermijn is.** — Deels, onderhanden
 
 Geen retentiebeleid geïmplementeerd. Event-tabel groeit onbeperkt. Geen
-automatische cleanup. Daarnaast nog geen beleid over uit dienst treding en
-historische opdrachten. Uitzondering: afgehandelde toegangsaanvragen worden na
-90 dagen verwijderd ([privacyverklaring](../privacy.md)).
+automatische cleanup. Daarnaast nog geen beleid over uit dienst treding,
+historische opdrachten en afgehandelde toegangsaanvragen.
 
 - TODO: retentiebeleid implementeren / opstellen
 - TODO: delete user → annoteren `deleted_at`?
