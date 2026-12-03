@@ -22,10 +22,12 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.text import Truncator
 from django.views.generic import View
 
 from wies.core.forms import (
     ContractPeriodForm,
+    UserCreateForm,
     UserDeleteForm,
     UserForm,
 )
@@ -38,6 +40,7 @@ from wies.core.models import (
     Suborganization,
 )
 from wies.core.permission_engine import Verb, has_permission
+from wies.core.permissions import may_decide_access_requests
 from wies.core.querysets import (
     annotate_placement_dates,
     annotate_sort_names,
@@ -45,6 +48,8 @@ from wies.core.querysets import (
 from wies.core.roles import (
     role_label,
 )
+from wies.core.services import access_requests
+from wies.core.services.dates import local_day
 from wies.core.services.events import create_event
 from wies.core.services.urls import PAGE_PARAM, current_page_url_on, rebuild_url
 from wies.core.services.users import (
@@ -54,6 +59,7 @@ from wies.core.services.users import (
     contract_period_snapshot,
     create_user,
     create_users_from_csv,
+    send_welcome_mail,
     update_user,
 )
 
@@ -61,6 +67,12 @@ from ._common import CSV_TOO_LARGE_MSG, count_label, csv_too_large, hx_redirect,
 from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter_groups, is_filter_modal_request
 
 User = get_user_model()
+
+
+MOTIVATION_ON_CARD = 80
+ACCESS_REQUESTS_LISTED = 50
+WELCOME_MAIL_LABEL = "Stuur de nieuwe gebruiker een e-mail dat er toegang is"
+MAIL_FAILED = "De e-mail aan {first_name} kon niet worden verstuurd. Laat het {first_name} zelf weten."
 
 
 class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
@@ -360,8 +372,35 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
 
     def _page_context(self) -> dict:
         """The results, which is all the full page needs: the toolbar and the
-        filter sheet render from the same keys, and there is no side panel."""
-        return self._results_context()
+        filter sheet render from the same keys, and there is no side panel.
+        Above them the open access requests, for whoever decides them."""
+        context = self._results_context()
+        context["access_request_rows"] = self._access_request_rows()
+        return context
+
+    def _access_request_rows(self) -> list[dict]:
+        if not may_decide_access_requests(self.request.user):
+            return []
+        # A cap well above what anyone works through, so a flood cannot tie up the worker.
+        pending = access_requests.pending()[:ACCESS_REQUESTS_LISTED]
+        return [_access_request_row(access_request) for access_request in pending]
+
+
+def _access_request_row(access_request) -> dict:
+    suborganization = access_request.suborganization
+    details = [
+        suborganization.name if suborganization else "Geen onderdeel",
+        f"aangevraagd {local_day(access_request.created_at)}",
+    ]
+    return {
+        "name": access_request.full_name,
+        "email": access_request.email,
+        "details": " · ".join(details),
+        # Cut short on the card; the whole text is on the approve sheet and the reject modal.
+        "motivation": Truncator(access_request.motivation).chars(MOTIVATION_ON_CARD),
+        "approve_url": reverse("access-request-approve", args=[access_request.public_id]),
+        "reject_url": reverse("access-request-reject", args=[access_request.public_id]),
+    }
 
 
 def _user_list_behind_sheet(request) -> str:
@@ -383,7 +422,8 @@ def user_create(request):
         return HttpResponseForbidden()
 
     if request.method == "GET":
-        form = UserForm(editor=request.user)
+        form = UserCreateForm(editor=request.user)
+        form.offer_mail(WELCOME_MAIL_LABEL)
         form.fields["first_name"].widget.attrs["autofocus"] = True
         return render(
             request,
@@ -398,11 +438,19 @@ def user_create(request):
             },
         )
     if request.method == "POST":
-        form = UserForm(request.POST, editor=request.user)
-        if form.is_valid() and _create_user_with_contract_period(request, form):
-            messages.success(
-                request, f"Gebruiker {form.cleaned_data['first_name']} {form.cleaned_data['last_name']} is toegevoegd."
-            )
+        form = UserCreateForm(request.POST, editor=request.user)
+        form.offer_mail(WELCOME_MAIL_LABEL)
+        if form.is_valid() and (user := create_user_with_contract_period(request, form)):
+            text = f"Gebruiker {user.first_name} {user.last_name} is toegevoegd."
+            # create_user approves a pending request for this address.
+            if user.access_requests.exists():
+                text += f" De toegangsaanvraag van {user.first_name} is daarmee goedgekeurd."
+            if not form.cleaned_data["send_mail"]:
+                messages.success(request, text)
+            elif send_welcome_mail(user, request):
+                messages.success(request, f"{text} {user.first_name} krijgt hierover een e-mail.")
+            else:
+                messages.warning(request, f"{text} {MAIL_FAILED.format(first_name=user.first_name)}")
             if "HX-Request" in request.headers:
                 return hx_redirect(_user_list_behind_sheet(request))
             return redirect(_user_list_behind_sheet(request))
@@ -422,11 +470,11 @@ def user_create(request):
     return HttpResponse(status=405)
 
 
-def _create_user_with_contract_period(request, form) -> bool:
+def create_user_with_contract_period(request, form) -> User | None:
     """Creates the user and, when filled in, its first contract period.
 
     One transaction: a period that does not validate (the colleague may be an
-    existing one with periods of its own) leaves no user behind. Returns False
+    existing one with periods of its own) leaves no user behind. Returns None
     with the error on the form then.
     """
     hours = form.cleaned_data.get("contract_hours_per_week")
@@ -453,10 +501,10 @@ def _create_user_with_contract_period(request, form) -> bool:
                 transaction.set_rollback(True)
                 for field, errors in e.message_dict.items():
                     form.add_error(f"contract_{field}" if f"contract_{field}" in form.fields else None, errors)
-                return False
+                return None
             period.save()
             contract_period_event(request, period, "create")
-    return True
+    return user
 
 
 @permission_required("rijksauth.change_user", raise_exception=True)

@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 
 ## 2026-12-03
 
