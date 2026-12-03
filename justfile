@@ -109,3 +109,8 @@ pre-commit-install:
 vendor:
   rm -rf wies/core/static/vendor
   docker build --quiet --target vendor-files --output type=local,dest=wies/core/static/vendor .
+
+# Regenerate the Word version of the opdracht-import guide (downloadable on
+# /opdrachten/importeren) from docs/opdracht_import_toelichting.md; needs pandoc
+build-opdracht-import-toelichting-docx:
+  pandoc docs/opdracht_import_toelichting.md -o wies/core/static/opdracht_import_toelichting.docx

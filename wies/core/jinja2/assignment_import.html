@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}
-  Plaatsingen importeren · Wies
+  Opdrachten importeren · Wies
 {% endblock title %}
 {% block sidebar_title %}
 {% endblock sidebar_title %}
@@ -9,7 +9,7 @@
 {% block content %}
   <nldd-container padding="24" style="max-width: 700px;">
   <nldd-rich-text>
-  <h1>Plaatsingen importeren</h1>
+  <h1>Opdrachten importeren</h1>
   </nldd-rich-text>
   <nldd-form>
   <form novalidate
@@ -19,27 +19,42 @@
     {{ get_csrf_hidden_input(request) }}
     <nldd-rich-text>
     <p>
-      Upload een CSV-bestand met plaatsingsgegevens. <a href="{{ static('example_assignment_import.csv') }}">Download het voorbeeldbestand</a> om het juiste formaat te zien.
+      Upload een CSV-bestand met opdrachten en de collega's die erop zitten. Een upload vervangt alle opdrachten uit eerdere uploads: upload daarom altijd het volledige bestand.
     </p>
+    <ul>
+      <li>
+        <a href="{{ static('opdracht_import_voorbeeld.csv') }}">Voorbeeldbestand (CSV)</a>
+      </li>
+      <li>
+        <a href="{{ static('opdracht_import_toelichting.docx') }}">Toelichting (Word)</a>
+      </li>
+      <li>
+        <a href="{{ static('opdrachtgevers_koppeltabel.xlsx') }}">Koppeltabel opdrachtgevers OTYS – organisaties.overheid.nl (Excel)</a>
+      </li>
+    </ul>
     </nldd-rich-text>
     <nldd-form-field label="CSV-bestand">
     <nldd-file-field name="csv_file" accept=".csv"></nldd-file-field>
     </nldd-form-field>
-    {% if result and result.success %}
-      <nldd-banner variant="success" text="Import geslaagd!" style="margin: 1rem 0;">
+    {% if result and result.imported %}
+      {% if result.success %}
+        <nldd-banner variant="success" text="Import geslaagd" style="margin: 1rem 0;">
+      {% else %}
+        <nldd-banner variant="warning" text="Import gedeeltelijk geslaagd" style="margin: 1rem 0;">
+      {% endif %}
       <nldd-rich-text>
       <ul>
         <li>
-          <strong>{{ result.placements_created }}</strong> plaatsingen geïmporteerd
+          <strong>{{ result.assignments_created }}</strong> opdrachten geïmporteerd ({{ result.assignments_deleted }} uit de vorige import vervangen)
         </li>
         <li>
-          <strong>{{ result.colleagues_created }}</strong> nieuwe collega's aangemaakt
+          <strong>{{ result.placements_created }}</strong> plaatsingen
         </li>
         <li>
-          <strong>{{ result.assignments_created }}</strong> nieuwe opdrachten aangemaakt
+          <strong>{{ result.open_services_created }}</strong> open aanvragen
         </li>
         <li>
-          <strong>{{ result.services_created }}</strong> nieuwe diensten aangemaakt
+          <strong>{{ result.users_created }}</strong> nieuwe gebruikers aangemaakt
         </li>
         <li>
           <strong>{{ result.skills_created }}</strong> nieuwe rollen aangemaakt
@@ -47,25 +62,19 @@
       </ul>
       </nldd-rich-text>
       </nldd-banner>
-      {% if result.errors and result.errors|length > 0 %}
-        <nldd-banner variant="warning" text="Waarschuwingen" style="margin: 1rem 0;">
-        <nldd-rich-text>
-        <ul>
-          {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
-        </ul>
-        </nldd-rich-text>
-        </nldd-banner>
+    {% endif %}
+    {% if result and result.errors %}
+      <nldd-banner variant="critical" text="{{ 'Niet geïmporteerd' if result.imported else 'Import mislukt' }}" style="margin: 1rem 0;">
+      <nldd-rich-text>
+      {% if result.annotated_rows %}
+        <p>
+          Opdrachten met een fout zijn overgeslagen. <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
+        </p>
       {% endif %}
-    {% elif result %}
-      <nldd-banner variant="critical" text="Import mislukt" style="margin: 1rem 0;">
-      {% if result.errors and result.errors|length > 0 %}
-        <nldd-rich-text>
-        <p>De volgende fouten zijn gevonden:</p>
-        <ul>
-          {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
-        </ul>
-        </nldd-rich-text>
-      {% endif %}
+      <ul>
+        {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+      </nldd-rich-text>
       </nldd-banner>
     {% endif %}
     <nldd-form-actions>

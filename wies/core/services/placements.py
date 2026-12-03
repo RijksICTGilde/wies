@@ -2,8 +2,10 @@ import csv
 import datetime as dt
 import logging
 from contextlib import nullcontext
+from dataclasses import dataclass, field
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
@@ -19,13 +21,16 @@ from wies.core.models import (
     Placement,
     Service,
     Skill,
+    Suborganization,
 )
 from wies.core.permission_engine import Verb, has_permission
+from wies.core.roles import may_change_email
 from wies.core.services.events import create_event
 from wies.core.services.inline_edit_save import save_edit_specs
-from wies.core.services.organizations import get_excluded_org_ids
-from wies.core.services.suborganizations import get_suborganization_by_name, renamed_column_errors
-from wies.core.services.users import validate_email_domain
+from wies.core.services.organizations import get_excluded_org_ids, organization_for_url
+from wies.core.services.users import create_user, find_or_create_colleague_for_user, is_allowed_email_domain
+
+User = get_user_model()
 
 logger = logging.getLogger(__name__)
 
@@ -65,233 +70,387 @@ def filter_visible_placements(queryset, today):
     return queryset.filter(started)
 
 
-def _client_organization(url: str, excluded_org_ids: set[int], row_number: int) -> OrganizationUnit | None:
-    """Resolves a CSV client URL to its organization; an unknown URL gives None.
+# The opdracht CSV, by the header the file writes (``opdracht_import_voorbeeld.csv``,
+# ``docs/opdracht_import_toelichting.md``). Headers match case-insensitively: the
+# example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
+COL_NAME = "Opdracht - naam"
+COL_DESCRIPTION = "Opdracht - beschrijving"
+COL_OWNER_FIRST_NAME = "Business manager - voornaam"
+COL_OWNER_LAST_NAME = "Business manager - achternaam"
+COL_OWNER_EMAIL = "Business manager - email"
+COL_OWNER_SUBORGANIZATION = "Business manager - merk"
+COL_CLIENT_1 = "Opdrachtgever 1 URL"
+COL_CLIENT_2 = "Opdrachtgever 2 URL"
+COL_CLIENT_3 = "Opdrachtgever 3 URL"
+COL_START_DATE = "Opdracht - startdatum"
+COL_END_DATE = "Opdracht - einddatum"
+COL_SKILL = "Consultant - Rol"
+COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
+COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
+COL_COLLEAGUE_EMAIL = "Consultant - email"
+COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Merk"
 
-    An excluded organization (``get_excluded_org_ids``) raises ValueError, which
-    fails the whole import like every other row error.
-    """
-    organization = OrganizationUnit.objects.filter(source_url=url).first()
-    if organization and organization.id in excluded_org_ids:
-        msg = f"Rij {row_number}: deze organisatie kan niet als opdrachtgever worden gebruikt ({url})."
-        raise ValueError(msg)
-    return organization
+ASSIGNMENT_CSV_COLUMNS = (
+    COL_NAME,
+    COL_DESCRIPTION,
+    COL_OWNER_FIRST_NAME,
+    COL_OWNER_LAST_NAME,
+    COL_OWNER_EMAIL,
+    COL_OWNER_SUBORGANIZATION,
+    COL_CLIENT_1,
+    COL_CLIENT_2,
+    COL_CLIENT_3,
+    COL_START_DATE,
+    COL_END_DATE,
+    COL_SKILL,
+    COL_COLLEAGUE_FIRST_NAME,
+    COL_COLLEAGUE_LAST_NAME,
+    COL_COLLEAGUE_EMAIL,
+    COL_COLLEAGUE_SUBORGANIZATION,
+)
+
+# The column the error download adds to each row it gives back.
+ERROR_COLUMN = "Fout"
+
+# What the import writes: the OTYS source makes the opdrachten read-only in Wies
+# (``WIES_SOURCED``) and lets the next upload find and replace them. The OTYS API
+# sync (``sync_all_otys_iir_records``) is not scheduled, so nothing else writes it.
+IMPORT_SOURCE = "otys_iir"
+
+_SKILL_MAX_LENGTH = Skill._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — _meta is Django's documented model-introspection API
+
+
+@dataclass
+class _Person:
+    first_name: str
+    last_name: str
+    email: str
+    suborganization: Suborganization | None
+
+
+@dataclass
+class _Row:
+    number: int
+    raw: dict[str, str]
+    errors: list[str] = field(default_factory=list)
+    description: str = ""
+    owner: _Person | None = None
+    clients: list[tuple[OrganizationUnit, str]] = field(default_factory=list)
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
+    skill: str = ""
+    colleague: _Person | None = None
+
+
+class _RowValidator:
+    """Turns one CSV row into a ``_Row``, collecting every problem rather than stopping at the first."""
+
+    def __init__(self, creator):
+        self.creator = creator
+        self.excluded_org_ids = get_excluded_org_ids()
+        self.suborganizations: dict[str, Suborganization | None] = {}
+        self.organizations: dict[str, OrganizationUnit | None] = {}
+
+    def row(self, number: int, raw: dict[str, str], value) -> _Row:
+        row = _Row(number=number, raw=raw)
+        if not value(COL_NAME):
+            row.errors.append("de opdrachtnaam ontbreekt")
+        row.description = value(COL_DESCRIPTION)
+        row.start_date = self._date(row, value(COL_START_DATE), "startdatum")
+        row.end_date = self._date(row, value(COL_END_DATE), "einddatum")
+        row.owner = self._person(
+            row,
+            "business manager",
+            value(COL_OWNER_FIRST_NAME),
+            value(COL_OWNER_LAST_NAME),
+            value(COL_OWNER_EMAIL),
+            value(COL_OWNER_SUBORGANIZATION),
+        )
+        for column, role in ((COL_CLIENT_1, "PRIMARY"), (COL_CLIENT_2, "INVOLVED"), (COL_CLIENT_3, "INVOLVED")):
+            organization = self._organization(row, value(column))
+            if organization is not None:
+                row.clients.append((organization, role))
+        row.skill = value(COL_SKILL)
+        if len(row.skill) > _SKILL_MAX_LENGTH:
+            row.errors.append(f"de rol '{row.skill}' is langer dan {_SKILL_MAX_LENGTH} tekens")
+        row.colleague = self._person(
+            row,
+            "consultant",
+            value(COL_COLLEAGUE_FIRST_NAME),
+            value(COL_COLLEAGUE_LAST_NAME),
+            value(COL_COLLEAGUE_EMAIL),
+            value(COL_COLLEAGUE_SUBORGANIZATION),
+        )
+        return row
+
+    @staticmethod
+    def _date(row: _Row, text: str, label: str) -> dt.date | None:
+        if not text:
+            return None
+        try:
+            return parse_date_dmy(text)
+        except ValueError:
+            row.errors.append(f"ongeldige {label} '{text}', gebruik DD-MM-JJJJ")
+            return None
+
+    def _person(self, row: _Row, label: str, first_name, last_name, email, suborganization_name) -> _Person | None:
+        suborganization = self._suborganization(row, suborganization_name)
+        if not email:
+            if first_name or last_name:
+                row.errors.append(f"het e-mailadres van de {label} ontbreekt")
+            return None
+        problems = []
+        try:
+            validate_email(email)
+        except ValidationError:
+            problems.append(f"ongeldig e-mailadres '{email}' bij de {label}")
+        else:
+            if not is_allowed_email_domain(email):
+                problems.append(f"het e-mailadres '{email}' van de {label} is geen overheidsadres")
+            elif not may_change_email(self.creator, "", email):
+                problems.append(f"alleen een applicatiebeheerder mag een gebruiker toevoegen op '{email}'")
+        if not first_name or not last_name:
+            problems.append(f"voornaam en achternaam van de {label} zijn verplicht als het e-mailadres is ingevuld")
+        row.errors.extend(problems)
+        if problems:
+            return None
+        return _Person(first_name, last_name, email, suborganization)
+
+    def _suborganization(self, row: _Row, name: str) -> Suborganization | None:
+        if not name:
+            return None
+        key = name.lower()
+        if key not in self.suborganizations:
+            self.suborganizations[key] = Suborganization.objects.filter(name__iexact=name).first()
+        if self.suborganizations[key] is None:
+            row.errors.append(f"onbekend merk '{name}'")
+        return self.suborganizations[key]
+
+    def _organization(self, row: _Row, url: str) -> OrganizationUnit | None:
+        if not url:
+            return None
+        if url not in self.organizations:
+            self.organizations[url] = organization_for_url(url)
+        organization = self.organizations[url]
+        if organization is None:
+            row.errors.append(f"onbekende opdrachtgever '{url}'")
+            return None
+        if organization.id in self.excluded_org_ids:
+            row.errors.append(f"deze organisatie kan niet als opdrachtgever worden gebruikt ({url})")
+            return None
+        return organization
+
+
+def _read_assignment_csv(csv_content: str):
+    """``(delimiter, header lookup, rows)`` of the file, or a list of errors when it can't be read at all."""
+    try:
+        delimiter = csv.Sniffer().sniff(csv_content[:4096], delimiters=",;").delimiter
+    except csv.Error:
+        return ["Kon het CSV-formaat niet bepalen. Controleer of het een geldig CSV-bestand is."]
+    reader = csv.DictReader(StringIO(csv_content), delimiter=delimiter)
+    if not reader.fieldnames:
+        return ["Het CSV-bestand is leeg of heeft geen kolomnamen."]
+    present = {(name or "").strip().lower(): name for name in reader.fieldnames}
+    missing = [column for column in ASSIGNMENT_CSV_COLUMNS if column.lower() not in present]
+    if missing:
+        return [f"Het CSV-bestand mist kolommen: {', '.join(missing)}."]
+    headers = {column: present[column.lower()] for column in ASSIGNMENT_CSV_COLUMNS}
+    return delimiter, reader.fieldnames, headers, list(reader)
 
 
 def create_assignments_from_csv(creator, csv_content: str, request=None):
-    """Creates colleagues, assignments, services and placements from CSV.
+    """Replaces the imported opdrachten with the ones in the CSV.
 
-    Required columns: assignment_name, assignment_description, assignment_owner,
-    assignment_owner_email, assignment_start_date, assignment_end_date,
-    service_skill, placement_colleague_name, placement_colleague_email.
+    The columns are ``ASSIGNMENT_CSV_COLUMNS``; ``docs/opdracht_import_toelichting.md``
+    explains them to the people filling the file in. Rows sharing an opdracht name
+    form one opdracht, whose details come from its first row. A row with a role but
+    no consultant becomes an open request.
 
-    Optional: client_1_url (PRIMARY client) and client_2_url / client_3_url
-    (INVOLVED clients), all organisaties.overheid.nl URLs; owner_suborganization and
-    colleague_suborganization set the suborganization on newly created colleagues.
+    Every upload first deletes the opdrachten earlier uploads made (``IMPORT_SOURCE``)
+    and then imports the file. Users made for business managers and consultants
+    stay: they get no role, and an existing user is linked as is.
+
+    The whole file is checked before anything is written. An opdracht with a faulty
+    row is skipped as a whole, the others land. When anything was skipped, the
+    result's ``annotated_rows`` hold the whole file again, every row in its place
+    with an ``ERROR_COLUMN`` (empty on imported rows), for the download: the row
+    numbers in the errors still point at the right rows there.
     """
-    try:
-        dialect = csv.Sniffer().sniff(csv_content[:1024], delimiters=",;")
-    except csv.Error:
-        return {
-            "success": False,
-            "errors": ["Kon het CSV-formaat niet bepalen. Controleer of het een geldig CSV-bestand is."],
-        }
-    csv_reader = csv.DictReader(StringIO(csv_content), delimiter=dialect.delimiter)
+    read = _read_assignment_csv(csv_content)
+    if isinstance(read, list):
+        return {"success": False, "imported": False, "errors": read, "annotated_rows": []}
+    delimiter, fieldnames, headers, raw_rows = read
 
-    required_columns = {
-        "assignment_name",
-        "assignment_description",
-        "assignment_owner",
-        "assignment_owner_email",
-        "assignment_start_date",
-        "assignment_end_date",
-        "service_skill",
-        "placement_colleague_name",
-        "placement_colleague_email",
-    }
+    validator = _RowValidator(creator)
+    groups: dict[str, list[_Row]] = {}
+    for number, raw in enumerate(raw_rows, start=2):  # Row 1 is the header.
 
-    if not csv_reader.fieldnames:
-        return {"success": False, "errors": ["CSV file is leeg of heeft geen headers."]}
+        def value(column, raw=raw):
+            return (raw.get(headers[column]) or "").strip()
 
-    missing_columns = required_columns - set(csv_reader.fieldnames)
-    if missing_columns:
-        return {"success": False, "errors": [f"CSV mist kolommen: {', '.join(missing_columns)}."]}
+        if not any((v or "").strip() for v in raw.values() if isinstance(v, str)):
+            continue  # Spreadsheets save trailing empty rows; they mean nothing.
+        row = validator.row(number, raw, value)
+        groups.setdefault(value(COL_NAME), []).append(row)
 
-    renamed_errors = renamed_column_errors(csv_reader.fieldnames)
-    if renamed_errors:
-        return {"success": False, "errors": renamed_errors}
+    errors = []
+    reasons: dict[int, str] = {}  # row number → what the error column says
+    valid_groups = {}
+    for name, rows in groups.items():
+        faulty = [row for row in rows if row.errors]
+        if not faulty:
+            valid_groups[name] = rows
+            continue
+        first_faulty = faulty[0].number
+        for row in rows:
+            errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
+            reasons[row.number] = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
+    errors = [message for _, message in sorted(errors, key=lambda error: error[0])]
+    annotated_rows = (
+        [{**raw, ERROR_COLUMN: reasons.get(number, "")} for number, raw in enumerate(raw_rows, start=2)]
+        if reasons
+        else []
+    )
 
     try:
         with transaction.atomic():
-            # Caches name → Suborganization lookups across rows.
-            suborg_mapping = {}
-
-            def resolve_suborganization(suborganization_name):
-                suborganization_name = (suborganization_name or "").strip()
-                if not suborganization_name:
-                    return None
-                if suborganization_name not in suborg_mapping:
-                    suborg_mapping[suborganization_name] = get_suborganization_by_name(suborganization_name)
-                return suborg_mapping[suborganization_name]
-
-            colleagues_created = 0
-            assignments_created = 0
-            services_created = 0
-            placements_created = 0
-            skills_created = 0
-            organizations_linked = 0
-            excluded_org_ids = get_excluded_org_ids()
-            for row_number, row in enumerate(csv_reader, start=2):  # Row 1 is the header.
-                owner_suborg = resolve_suborganization(row.get("owner_suborganization"))
-                colleague_suborg = resolve_suborganization(row.get("colleague_suborganization"))
-
-                assignment_owner_email = row["assignment_owner_email"]
-                if assignment_owner_email != "":
-                    validate_email(assignment_owner_email)
-                    owner = Colleague.objects.filter(email__iexact=assignment_owner_email).order_by("id").first()
-                    if owner is None:
-                        validate_email_domain(assignment_owner_email, user_facing=True)
-                        owner = Colleague.objects.create(
-                            name=row["assignment_owner"],
-                            email=assignment_owner_email,
-                            source="wies",
-                            suborganization=owner_suborg,
-                        )
-                        colleagues_created += 1
-                else:
-                    owner = None
-
-                client_urls = [
-                    (row.get("client_1_url", "").strip(), "PRIMARY"),
-                    (row.get("client_2_url", "").strip(), "INVOLVED"),
-                    (row.get("client_3_url", "").strip(), "INVOLVED"),
-                ]
-
-                start_date_str = row["assignment_start_date"] or ""
-                end_date_str = row["assignment_end_date"] or ""
-                start_date = parse_date_dmy(start_date_str) if start_date_str else None
-                end_date = parse_date_dmy(end_date_str) if end_date_str else None
-
-                assignment, created = Assignment.objects.get_or_create(
-                    source="wies",
-                    name=row["assignment_name"],
-                    defaults={
-                        "start_date": start_date,
-                        "end_date": end_date,
-                        "extra_info": row["assignment_description"],
-                        "owner": owner,
-                    },
-                )
-
-                if created:
-                    assignments_created += 1
-                    create_event(
-                        object_type="Assignment",
-                        action="create",
-                        source="user",
-                        object_id=assignment.id,
-                        user=creator,
-                        request=request,
-                        context={
-                            "assignment_name": assignment.name,
-                        },
-                    )
-
-                for url, role in client_urls:
-                    if not url:
-                        continue
-                    organization = _client_organization(url, excluded_org_ids, row_number)
-                    if organization and not assignment.organizations.filter(id=organization.id).exists():
-                        AssignmentOrganizationUnit.objects.create(
-                            assignment=assignment, organization=organization, role=role
-                        )
-                        organizations_linked += 1
-
-                skill = row["service_skill"]
-                if skill != "":
-                    skill, created = Skill.objects.update_or_create(
-                        name=skill,
-                    )
-
-                    if created:
-                        skills_created += 1
-                else:
-                    skill = None
-
-                colleague_email = (row["placement_colleague_email"] or "").strip()
-                if colleague_email:
-                    validate_email(colleague_email)
-                    colleague = Colleague.objects.filter(email__iexact=colleague_email).order_by("id").first()
-                    if colleague is None:
-                        validate_email_domain(colleague_email, user_facing=True)
-                        colleague = Colleague.objects.create(
-                            name=row["placement_colleague_name"],
-                            email=colleague_email,
-                            source="wies",
-                            suborganization=colleague_suborg,
-                        )
-                        colleagues_created += 1
-
-                    existing_placement = Placement.objects.filter(
-                        colleague=colleague,
-                        service__assignment=assignment,
-                        service__skill=skill,
-                        service__source="wies",
-                        source="wies",
-                    ).first()
-                    if existing_placement is not None:
-                        service = existing_placement.service
-                    else:
-                        service = Service.objects.create(
-                            assignment=assignment,
-                            skill=skill,
-                            source="wies",
-                        )
-                        services_created += 1
-
-                    _, created = Placement.objects.get_or_create(
-                        colleague=colleague,
-                        service=service,
-                        source="wies",
-                    )
-                    if created:
-                        placements_created += 1
-                else:
-                    service = Service.objects.filter(
-                        assignment=assignment,
-                        skill=skill,
-                        source="wies",
-                        placements__isnull=True,
-                    ).first()
-                    if service is None:
-                        Service.objects.create(
-                            assignment=assignment,
-                            skill=skill,
-                            source="wies",
-                        )
-                        services_created += 1
-
-    except ValueError as e:
-        return {"success": False, "errors": [str(e)]}
-    except ValidationError as e:
-        return {"success": False, "errors": [str(e)]}
-    except (DataError, IntegrityError, csv.Error) as e:
+            counts = _replace_imported_assignments(creator, valid_groups, request)
+    except (DataError, IntegrityError, ValidationError, ValueError) as e:
         logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
         return {
             "success": False,
+            "imported": False,
             "errors": ["Er ging iets mis bij het verwerken van het bestand. Controleer de waarden in het CSV-bestand."],
+            "annotated_rows": [],
         }
-    else:
-        return {
-            "success": True,
-            "colleagues_created": colleagues_created,
-            "assignments_created": assignments_created,
-            "services_created": services_created,
-            "skills_created": skills_created,
-            "organizations_linked": organizations_linked,
-            "placements_created": placements_created,
-            "errors": [],
-        }
+
+    return {
+        "success": not errors,
+        "imported": True,
+        **counts,
+        "errors": errors,
+        "annotated_rows": annotated_rows,
+        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
+        "delimiter": delimiter,
+    }
+
+
+def _replace_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> dict[str, int]:
+    """Deletes the earlier import's opdrachten and writes ``groups`` in their place."""
+    counts = {
+        "assignments_deleted": 0,
+        "assignments_created": 0,
+        "placements_created": 0,
+        "open_services_created": 0,
+        "users_created": 0,
+        "skills_created": 0,
+    }
+
+    for assignment in Assignment.objects.filter(source=IMPORT_SOURCE).only("id", "name"):
+        assignment_id, name = assignment.id, assignment.name
+        assignment.delete()
+        create_event(
+            object_type="Assignment",
+            action="delete",
+            source="user",
+            object_id=assignment_id,
+            user=creator,
+            request=request,
+            context={"assignment_name": name, "reason": "opdrachtimport"},
+        )
+        counts["assignments_deleted"] += 1
+
+    colleagues: dict[str, Colleague] = {}
+
+    def colleague_for(person: _Person) -> Colleague:
+        key = person.email.lower()
+        if key not in colleagues:
+            colleague, created = _colleague_with_user(creator, person, request)
+            colleagues[key] = colleague
+            counts["users_created"] += created
+        return colleagues[key]
+
+    skills: dict[str, Skill] = {}
+
+    def skill_for(name: str) -> Skill | None:
+        if not name:
+            return None
+        if name not in skills:
+            skills[name], created = Skill.objects.get_or_create(name=name)
+            counts["skills_created"] += created
+        return skills[name]
+
+    for name, rows in groups.items():
+        first = rows[0]
+        assignment = Assignment.objects.create(
+            source=IMPORT_SOURCE,
+            name=name,
+            extra_info=first.description,
+            start_date=first.start_date,
+            end_date=first.end_date,
+            owner=colleague_for(first.owner) if first.owner else None,
+        )
+        counts["assignments_created"] += 1
+        create_event(
+            object_type="Assignment",
+            action="create",
+            source="user",
+            object_id=assignment.id,
+            user=creator,
+            request=request,
+            context={"assignment_name": assignment.name},
+        )
+        linked = set()
+        for row in rows:
+            for organization, role in row.clients:
+                if organization.id in linked:
+                    continue
+                linked.add(organization.id)
+                AssignmentOrganizationUnit.objects.create(assignment=assignment, organization=organization, role=role)
+
+        placed = set()
+        for row in rows:
+            if not row.skill and row.colleague is None:
+                continue
+            skill = skill_for(row.skill)
+            if row.colleague is None:
+                Service.objects.create(assignment=assignment, skill=skill, source=IMPORT_SOURCE)
+                counts["open_services_created"] += 1
+                continue
+            colleague = colleague_for(row.colleague)
+            if (colleague.id, row.skill) in placed:
+                continue
+            placed.add((colleague.id, row.skill))
+            service = Service.objects.create(assignment=assignment, skill=skill, source=IMPORT_SOURCE)
+            Placement.objects.create(colleague=colleague, service=service, source=IMPORT_SOURCE)
+            counts["placements_created"] += 1
+
+    return counts
+
+
+def _colleague_with_user(creator, person: _Person, request) -> tuple[Colleague, bool]:
+    """The person's colleague, linked to a user; a new user when the address has none.
+
+    A new user gets no role. An existing one is left as it is: no role, name or merk
+    changes, only a colleague linked when it has none yet.
+    """
+    user = User.objects.filter(email__iexact=person.email).first()
+    if user is None:
+        user = create_user(
+            creator,
+            first_name=person.first_name,
+            last_name=person.last_name,
+            email=person.email,
+            suborganization=person.suborganization,
+            groups=[],
+            request=request,
+        )
+        return Colleague.objects.get(user=user), True
+    colleague = Colleague.objects.filter(user=user).first()
+    if colleague is None:
+        colleague = find_or_create_colleague_for_user(user, user.first_name, user.last_name, user.email, source="wies")
+    return colleague, False
 
 
 def placement_edit_specs(placement, user, only=None):
