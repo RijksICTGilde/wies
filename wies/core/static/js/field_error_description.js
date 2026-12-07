@@ -44,8 +44,7 @@ function errorText(control) {
 function helpText(control) {
   if (!control.hasAttribute("data-help-description")) return "";
   var field = control.closest("nldd-form-field");
-  var help = field && field.querySelector("nldd-form-field-help-text");
-  return help ? help.textContent.trim() : "";
+  return field ? (field.getAttribute("help-text") || "").trim() : "";
 }
 
 function describe(control) {

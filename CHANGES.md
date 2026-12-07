@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 901: upgrade NLDD design system from 0.28.0 to 0.32.1
 
 ## 2026-12-03
 

@@ -956,7 +956,10 @@ class UserCreateContractPeriodTest(TestCase):
 
     def test_create_sheet_offers_the_fields(self):
         body = self.client.get(reverse("user-create")).content.decode()
-        assert '<nldd-form-section text="Arbeidsuren" supporting-text="Optioneel">' in body
+        assert (
+            '<nldd-title slot="header" heading-level="2" size="display-6" text="Arbeidsuren" supporting-text="Optioneel">'
+            in body
+        )
         assert 'name="contract_hours_per_week"' in body
         assert 'name="contract_start_date"' in body
 
