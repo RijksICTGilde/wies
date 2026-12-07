@@ -12,6 +12,11 @@ env:
   IMAGE_NAME: ghcr.io/rijksictgilde/wies
   MOVING_TAG: main
 
+# A newer push makes the running deploy pointless: the newest main wins.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Deny by default; each job grants itself the minimum it needs.
 permissions: {}
 
