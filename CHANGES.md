@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- 901: upgrade NLDD design system from 0.28.0 to 0.32.1: square corners, help text as part of the form field, and the "Arbeidsuren" part of the new-user form is a section with a heading
+- 901: upgrade NLDD design system from 0.28.0 to 0.32.1
 
 ## 2026-12-03
 
