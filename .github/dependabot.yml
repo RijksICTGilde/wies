@@ -1,6 +1,8 @@
 # Minor and patch updates are grouped into one PR per ecosystem; majors stay
 # separate PRs. dependabot-automerge.yml merges the grouped PRs once the tests
-# pass, majors wait for a human.
+# pass, majors wait for a human. A new release waits a week before Dependabot
+# proposes it, so a hijacked release is usually pulled before it reaches main;
+# security updates skip that wait.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -10,6 +12,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Amsterdam"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
     groups:
@@ -23,11 +27,16 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Amsterdam"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
     groups:
       python:
         update-types: ["minor", "patch"]
+        # Floors (>=) come without an update type in the commit message, so
+        # dependabot-automerge.yml would leave the whole group for a human.
+        exclude-patterns: ["psycopg*", "urllib3", "sqlparse"]
 
   # package.json and package-lock.json; the image build vendors the files from
   # the lockfile. Daily: NLDD often releases several times a week. NLDD gets its
@@ -38,6 +47,8 @@ updates:
       interval: "daily"
       time: "06:00"
       timezone: "Europe/Amsterdam"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
     groups:

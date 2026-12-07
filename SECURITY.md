@@ -56,6 +56,8 @@ De technische invulling van de maatregelen hierboven:
   automatisch gemerged zodra de tests groen zijn; major-updates en het NLDD-designsysteem
   beoordeelt een ontwikkelaar eerst
   ([`.github/workflows/dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml)).
+  Een nieuwe versie wacht eerst een week, zodat een gekaapte release meestal al is
+  ingetrokken voordat hij in Wies komt.
 - Trivy scant bij iedere pull request, bij iedere push naar `main` en dagelijks de broncode
   (dependencies, geheimen, configuratie) en de container-image (OS-pakketten). Bevindingen met
   ernst hoog of kritiek waarvoor een fix beschikbaar is, komen in de Security-tab van de
