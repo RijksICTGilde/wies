@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
+from django.urls import reverse
 
 from wies.core.errors import EmailNotAvailableError, InvalidEmailDomainError
 from wies.core.models import Colleague, Placement, Suborganization
@@ -22,9 +23,12 @@ from wies.core.roles import (
     may_grant,
     role_label,
 )
+from wies.core.services import mail
+from wies.core.services.access_requests import close_pending_for
 from wies.core.services.assignments import member_audit_event
 from wies.core.services.events import create_event
 from wies.core.services.suborganizations import get_suborganization_by_name, renamed_column_errors
+from wies.core.services.urls import site_url
 
 User = get_user_model()
 
@@ -104,7 +108,14 @@ def _apply_groups(user, groups, updater) -> list:
 
 
 def create_user(
-    creator: User, first_name, last_name, email, labels=None, groups=None, suborganization=None, request=None
+    creator: User,
+    first_name,
+    last_name,
+    email,
+    labels=None,
+    groups=None,
+    suborganization=None,
+    request=None,
 ):
     """Creates the person and the roles asked for, by the user form or the CSV import.
 
@@ -162,8 +173,20 @@ def create_user(
         request=request,
         context=context,
     )
+    close_pending_for(user, creator, request)
 
     return user
+
+
+def send_welcome_mail(user: User, request=None) -> bool:
+    """Tells a new user they can log in; False when the relay refused it."""
+    body = (
+        f"Hoi {user.first_name},\n\n"
+        f"Je bent toegevoegd aan Wies en kunt nu inloggen via {site_url(reverse('login'), request)}\n\n"
+        "Heb je een vraag? Antwoord dan op deze e-mail.\n\n"
+        "Groet,\nTeam Wies"
+    )
+    return mail.send(user.email, "Je hebt toegang tot Wies", body)
 
 
 def update_user(
@@ -349,6 +372,7 @@ def create_users_from_csv(creator, csv_content: str, request=None):
         }
 
     users_created = 0
+    access_requests_approved = 0
     suborg_mapping = {}  # mapping from str to Suborganization, to avoid many DB queries
 
     try:
@@ -392,6 +416,7 @@ def create_users_from_csv(creator, csv_content: str, request=None):
                     request=request,
                 )
                 users_created += 1
+                access_requests_approved += user.access_requests.exists()
                 # No column asks for a role the importer may not grant today; this
                 # keeps a privileged column added later from being dropped silently.
                 dropped = {g.name for g in groups_to_assign} - set(user.groups.values_list("name", flat=True))
@@ -411,6 +436,7 @@ def create_users_from_csv(creator, csv_content: str, request=None):
     return {
         "success": True,
         "users_created": users_created,
+        "access_requests_approved": access_requests_approved,
         "errors": errors,  # May contain warnings when success is True
     }
 

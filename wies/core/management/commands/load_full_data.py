@@ -36,6 +36,7 @@ from django.utils import timezone
 from wies.core.management.task import require_destructive_actions_enabled
 from wies.core.models import (
     SUBGROEP_CATEGORY,
+    AccessRequest,
     Assignment,
     AssignmentOrganizationUnit,
     Colleague,
@@ -857,6 +858,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
 
     # ── 0. Clean up existing dummy data ──────────────────────────────
     write("Cleaning up existing data...")
+    AccessRequest.objects.all().delete()
     Placement.objects.all().delete()
     Service.objects.all().delete()
     # Assignment events carry the assignment PK in object_id (not a FK), so they
@@ -984,6 +986,31 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
                 end_date=started - timedelta(days=1),
             )
     write("Contract periods assigned")
+
+    # ── 4f. Access requests ──────────────────────────────────────────
+    # Four open ones: one more than the user list shows at first. Requesters have
+    # no account, so their addresses must not collide with a colleague's. Own
+    # random stream, so the requests do not shift the data generated after them.
+    request_rng = random.Random(7)  # noqa: S311 (insecure random) — reproducible dummy data, not security
+    motivations = ["Ik begin maandag in een nieuw team.", "", "Ik vervang tijdelijk een collega."]
+    requesters = []
+    while len(requesters) < 4:  # noqa: PLR2004 (magic value) — the four open requests
+        name = generate_name(request_rng)
+        email = f"{sanitize_email(name)}.aanvraag@rijksoverheid.nl"
+        if email not in used_emails:
+            used_emails.add(email)
+            requesters.append((name, email))
+    for index, (name, email) in enumerate(requesters):
+        first_name, _, last_name = name.partition(" ")
+        AccessRequest.objects.create(
+            email=email,
+            first_name=first_name,
+            last_name=last_name,
+            suborganization=request_rng.choice(suborganizations) if suborganizations and index % 2 == 0 else None,
+            motivation=motivations[index % len(motivations)],
+            created_at=timezone.now() - timedelta(days=index + 1),
+        )
+    write("Access requests: 4 open")
 
     # ── 5. Assignments ───────────────────────────────────────────────
     assignments = []
