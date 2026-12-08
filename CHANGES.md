@@ -6,17 +6,10 @@ This files lists the changes during the lifetime of this project.
 
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
-- 894: rework the opdracht CSV import: new Dutch format, imported opdrachten are read-only, users without a role for everyone in the file, faulty opdrachten skipped with a downloadable error file, URLs with or without trailing slash, and the guide and lookup table downloadable on the import page
-- 894: the opdrachtgever lookup table on the import page is a CSV file instead of Excel, and the guide a web page instead of a Word file
-- 894: the import example file imports without errors on a fresh local environment (`just setup`)
+- 894: rework the opdracht CSV import: new Dutch format as preparation for manual OTYS imports
 - 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
-- 894: the opdracht import gets a required "Plaatsing - id" column; a re-upload updates the records it already knows (writing only what changed), creates new ones and deletes the ones no longer in the file, instead of replacing everything
-- 894: the opdracht import asks for confirmation before it updates and deletes earlier imported records
-- 894: after an opdracht import the page title and focus name the outcome, and a refused file is reported on the file field itself
-- 894: the import result lists the users it created by name and address, keeps row errors out of the banner, and leaves out zero counts
-- 894: an opdracht import in which no opdracht is valid, or an empty file, changes nothing and reports "Import mislukt"
-- 894: the opdracht import columns use the UI's terms: `Business manager - onderdeel` and `Consultant - Onderdeel` (were `- merk`), `Opdracht - omschrijving` (was `- beschrijving`)
 - 894: saving an edit form leaves fields whose value did not change untouched
+- 894: fix running local tests no longer triggers mattermost messages
 
 ## 2026-12-03
 
