@@ -186,7 +186,18 @@ class FormatTest(ImportTestCase):
         result = self.run_import("geen-csv-zonder-scheidingsteken")
 
         assert result["success"] is False
-        assert result["errors"]
+        assert result["errors"][0].startswith("Het CSV-bestand mist kolommen:")
+
+    def test_quoted_comma_and_semicolon_do_not_confuse_the_delimiter(self):
+        """The delimiter comes from the header: free text with either sign in it does not sway it."""
+        text = "Gebruik \"Wies\", zo vaak je wilt; ook met komma's, en puntkomma's."
+        for delimiter in (",", ";"):
+            Assignment.objects.all().delete()
+
+            result = self.run_import(_csv({"Opdracht - omschrijving": text}, delimiter=delimiter))
+
+            assert result["success"] is True, (delimiter, result["errors"])
+            assert Assignment.objects.get().extra_info == text
 
     def test_empty_rows_are_ignored(self):
         content = _csv({}) + EMPTY_ROW
@@ -883,7 +894,9 @@ class ImportViewTest(ImportTestCase):
 
     def test_reuploading_the_downloaded_file_keeps_one_error_column(self):
         self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
-        downloaded = self.client.get(reverse("assignment-import-errors")).content
+        first = self.client.get(reverse("assignment-import-errors"))
+        assert first.status_code == 200
+        downloaded = first.content
 
         self.upload(downloaded)
 

@@ -277,10 +277,12 @@ class _RowValidator:
 
 def _read_assignment_csv(csv_content: str):
     """``(delimiter, header lookup, rows)`` of the file, or a list of errors when it can't be read at all."""
-    try:
-        delimiter = csv.Sniffer().sniff(csv_content[:4096], delimiters=",;").delimiter
-    except csv.Error:
-        return ["Kon het CSV-formaat niet bepalen. Controleer of het een geldig CSV-bestand is."]
+    # The header is ours and holds no free text, so it alone says the delimiter. Sniffing
+    # the content guessed wrong on a quoted field with a comma (the error file's "Fout"
+    # column), and differently per Python patch release. A file that is no opdracht CSV
+    # fails on the missing columns below.
+    header = csv_content.split("\n", 1)[0]
+    delimiter = ";" if header.count(";") > header.count(",") else ","
     reader = csv.DictReader(StringIO(csv_content), delimiter=delimiter)
     if not reader.fieldnames:
         return ["Het CSV-bestand is leeg of heeft geen kolomnamen."]
