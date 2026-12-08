@@ -15,7 +15,7 @@ from wies.core.editables import (
     ServiceEditables,
     UserEditables,
 )
-from wies.core.models import Assignment, Colleague, ContractPeriod, Placement, Service
+from wies.core.models import AccessRequest, Assignment, Colleague, ContractPeriod, Placement, Service
 from wies.core.permission_engine import (
     PLACED,
     PLACED_ON_SERVICE,
@@ -25,6 +25,7 @@ from wies.core.permission_engine import (
     Grant,
     Role,
     Verb,
+    has_permission,
     rule,
 )
 from wies.core.roles import (
@@ -155,6 +156,20 @@ rule(
     label="Contracturen van een collega bijhouden",
     grants=[Grant(Role(ROLE_USER_ADMIN))],
 )
+
+# Seeing the list and deciding are one right: nobody needs to read requests
+# without being able to act on them.
+rule(
+    UPDATE,
+    AccessRequest,
+    label="Toegangsaanvragen beoordelen",
+    grants=[Grant(Role(ROLE_USER_ADMIN))],
+)
+
+
+def may_decide_access_requests(user) -> bool:
+    return has_permission(UPDATE, AccessRequest(), user)
+
 
 # Nobody: an address is changed on the user form, which is where ``may_change_email``
 # can see the new one and refuse a move to or from a STAFF_EMAILS address.

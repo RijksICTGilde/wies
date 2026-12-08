@@ -1,0 +1,156 @@
+"""Access requests: someone without an account asks for one, a Gebruikersbeheerder decides."""
+
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import requests
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
+from django.urls import reverse
+from django.utils import timezone
+
+from wies.core.models import AccessRequest
+from wies.core.services import mail
+from wies.core.services.events import create_event
+from wies.core.services.mattermost import send_ops_message
+from wies.core.services.urls import site_url
+
+if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
+logger = logging.getLogger(__name__)
+
+User = get_user_model()
+
+
+class AccessState:
+    FORM = "form"
+    PENDING = "pending"
+    REJECTED = "rejected"
+    ACCOUNT_EXISTS = "account_exists"
+
+
+@dataclass(frozen=True)
+class AccessRequestState:
+    kind: str
+    access_request: AccessRequest | None = None
+
+    @property
+    def may_request(self) -> bool:
+        """A rejection does not block a new request; the page shows it above the button."""
+        return self.kind in (AccessState.FORM, AccessState.REJECTED)
+
+
+def state_for_claims(claims: dict | None) -> AccessRequestState | None:
+    """What the no-access page offers this login; None when it offers no request at all.
+
+    No claims means an unverified address or an expired session. The caller has
+    already turned away another domain.
+    """
+    if not claims:
+        return None
+    email = claims["email"]
+    # The backend claims an unbound account on login, so an account found here is
+    # bound to another subject: a request could never become this person's account.
+    if User.objects.filter(email__iexact=email).exists():
+        return AccessRequestState(AccessState.ACCOUNT_EXISTS)
+    latest = AccessRequest.objects.filter(email__iexact=email).order_by("-created_at").first()
+    if latest is None or latest.status == AccessRequest.Status.APPROVED:
+        return AccessRequestState(AccessState.FORM)
+    if latest.status == AccessRequest.Status.PENDING:
+        return AccessRequestState(AccessState.PENDING, latest)
+    return AccessRequestState(AccessState.REJECTED, latest)
+
+
+def submit_access_request(claims: dict, cleaned_data: dict, request=None) -> AccessRequest | None:
+    """Stores the request for the address in ``claims``; None when one is already pending."""
+    try:
+        with transaction.atomic():
+            access_request = AccessRequest.objects.create(
+                email=claims["email"],
+                first_name=cleaned_data["first_name"],
+                last_name=cleaned_data["last_name"],
+                suborganization=cleaned_data.get("suborganization"),
+                motivation=cleaned_data.get("motivation", ""),
+            )
+    except IntegrityError:
+        return None
+    # The requester has no account, so the event carries the address instead of
+    # a user; the motivation stays out of the audit trail.
+    create_event(
+        object_type="AccessRequest",
+        action="create",
+        source="user",
+        object_id=access_request.id,
+        request=request,
+        context={"email": access_request.email},
+    )
+    # No name or address: the channel is wider than the Gebruikersbeheerders.
+    try:
+        send_ops_message(f"Nieuwe toegangsaanvraag voor Wies: {site_url(reverse('admin-users'), request)}")
+    except requests.RequestException, ValueError:
+        # The request is stored; a Mattermost that fails costs the post, not a 500.
+        logger.warning("Could not post to Mattermost", exc_info=True)
+    return access_request
+
+
+def _decide(access_request: AccessRequest, status: str, decided_by, request, **fields) -> bool:
+    """Stores the decision; False when another beheerder decided first."""
+    fields |= {"status": status, "decided_at": timezone.now(), "decided_by": decided_by}
+    # On the pending row only: two beheerders deciding at once would otherwise
+    # overwrite each other, and the second one's mail contradicts the first.
+    pending = AccessRequest.objects.filter(pk=access_request.pk, status=AccessRequest.Status.PENDING)
+    if not pending.update(**fields):
+        return False
+    for name, value in fields.items():
+        setattr(access_request, name, value)
+    create_event(
+        object_type="AccessRequest",
+        action="update",
+        source="user",
+        object_id=access_request.id,
+        user=decided_by,
+        request=request,
+        # No decision_note: free text about someone, kept on the request only.
+        context={"status": status},
+    )
+    return True
+
+
+def approve(access_request: AccessRequest, created_user, decided_by, request=None) -> None:
+    _decide(access_request, AccessRequest.Status.APPROVED, decided_by, request, created_user=created_user)
+
+
+def reject(access_request: AccessRequest, decided_by, note: str = "", request=None) -> bool:
+    """False when another beheerder decided first."""
+    return _decide(access_request, AccessRequest.Status.REJECTED, decided_by, request, decision_note=note)
+
+
+def send_rejection_mail(access_request: AccessRequest, request=None) -> bool:
+    """False when the relay refused it."""
+    reason = f"De reden: {access_request.decision_note}\n\n" if access_request.decision_note else ""
+    body = (
+        f"Hoi {access_request.first_name},\n\n"
+        "Een gebruikersbeheerder heeft je toegangsaanvraag voor Wies afgewezen.\n\n"
+        f"{reason}"
+        f"Je kunt opnieuw toegang aanvragen via {site_url(reverse('login'), request)}\n\n"
+        "Heb je een vraag? Antwoord dan op deze e-mail.\n\n"
+        "Groet,\nTeam Wies"
+    )
+    return mail.send(access_request.email, "Je toegangsaanvraag voor Wies is afgewezen", body)
+
+
+def close_pending_for(user, decided_by, request=None) -> None:
+    """A user created by hand (sheet or CSV) answers a pending request on their address."""
+    pending = AccessRequest.objects.filter(email__iexact=user.email, status=AccessRequest.Status.PENDING).first()
+    if pending is not None:
+        approve(pending, user, decided_by, request)
+
+
+def pending() -> QuerySet[AccessRequest]:
+    return AccessRequest.objects.filter(status=AccessRequest.Status.PENDING).select_related("suborganization")
+
+
+def pending_count() -> int:
+    return pending().count()
