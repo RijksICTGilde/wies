@@ -474,6 +474,27 @@ class UserTest(ImportTestCase):
         assert User.objects.filter(email="bea@rijksoverheid.nl").count() == 1
 
 
+class NewUsersTest(ImportTestCase):
+    """The result names the accounts it made: a typo in an address makes one no later upload removes."""
+
+    def test_new_users_are_named_with_their_address(self):
+        result = self.run_import(_csv({}))
+
+        assert result["new_users"] == [
+            {"name": "Bea Manager", "email": "bea@rijksoverheid.nl"},
+            {"name": "Carl Consultant", "email": "carl@rijksoverheid.nl"},
+        ]
+
+    def test_existing_users_and_a_reupload_name_nobody(self):
+        User.objects.create_user(email="carl@rijksoverheid.nl", first_name="Carl", last_name="Consultant")
+
+        first = self.run_import(_csv({}))
+        again = self.run_import(_csv({}))
+
+        assert [user["email"] for user in first["new_users"]] == ["bea@rijksoverheid.nl"]
+        assert again["new_users"] == []
+
+
 class ErrorTest(ImportTestCase):
     def assert_skipped(self, row, message):
         result = self.run_import(_csv({"Opdracht - naam": "Goed"}, {"Opdracht - naam": "Fout"} | row))
@@ -655,6 +676,34 @@ class ErrorTest(ImportTestCase):
             "Rij 4: plaatsing-id 'dubbel' staat ook op rij 3",
         ]
 
+    def test_no_valid_opdracht_changes_nothing(self):
+        """A systematic error in every opdracht must not wipe the earlier import."""
+        self.run_import(_csv({"Opdracht - naam": "A"}, {"Opdracht - naam": "B"}))
+        before = set(Assignment.objects.values_list("public_id", flat=True))
+
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "A", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "B", "Consultant - Merk": "Onbekend"},
+            )
+        )
+
+        assert result["imported"] is False
+        assert len(result["errors"]) == 2
+        assert [row[ERROR_COLUMN] != "" for row in result["annotated_rows"]] == [True, True]
+        assert set(Assignment.objects.values_list("public_id", flat=True)) == before
+
+    def test_file_without_rows_is_refused_and_changes_nothing(self):
+        self.run_import(_csv({}))
+
+        for content in (_csv(), _csv() + EMPTY_ROW):
+            result = self.run_import(content)
+
+            assert result["imported"] is False
+            assert result["errors"] == ["Het bestand bevat geen opdrachten."]
+            assert result["annotated_rows"] == []
+        assert Assignment.objects.count() == 1
+
     def test_faulty_opdracht_is_removed_on_reupload(self):
         self.run_import(_csv({"Opdracht - naam": "Fout"}))
 
@@ -755,6 +804,60 @@ class ImportViewTest(ImportTestCase):
 
         assert re.search(r"<title>\s*Opdrachten importeren", content)
         assert "data-focus-on-load" not in content
+
+    def row_errors_below_banners(self, content, first_error="Rij 3:"):
+        """The row errors sit after the last banner, as plain content under their own heading."""
+        last_banner = content.rindex("</nldd-banner>")
+        assert content.index("<h2>Fouten per rij</h2>") > last_banner
+        assert content.index(first_error) > last_banner
+
+    def test_partial_import_keeps_the_row_errors_out_of_the_alert(self):
+        """role="alert" reads the whole banner at once: only the summary and the link go in it (WCAG 4.1.3)."""
+        content = self.upload(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "Ook fout", "Opdracht - einddatum": "nooit"},
+            ).encode()
+        ).content.decode()
+
+        self.row_errors_below_banners(content)
+        assert "Er zijn 2 fouten gevonden; de opdrachten met een fout zijn overgeslagen." in content
+        assert "Download je bestand met de foutmeldingen (CSV)" in content
+
+    def test_no_valid_opdracht_is_a_failed_import(self):
+        content = self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode()).content.decode()
+
+        assert 'variant="warning"' not in content
+        assert re.search(r'<nldd-banner variant="critical" text="Import mislukt"[^>]*data-focus-on-load', content)
+        assert re.search("<title>\\s*Import mislukt", content)
+        assert "Geen enkele opdracht kon worden geïmporteerd: er is 1 fout gevonden. Er is niets gewijzigd." in content
+        assert "invalid unmet" not in content, "row errors are no error of the file field"
+        assert reverse("assignment-import-errors") in content
+        self.row_errors_below_banners(content, first_error="Rij 2:")
+
+    def test_counts_leave_out_zeros_and_use_the_singular(self):
+        first = self.upload(_csv({}).encode()).content.decode()
+
+        assert "Opdrachten: <strong>1</strong> nieuw</li>" in first
+        assert "Aanvragen: niets gewijzigd" in first
+        assert "bijgewerkt" not in first
+        assert "<strong>1</strong> nieuwe rolnaam aangemaakt" in first
+        assert "<strong>2</strong> nieuwe gebruikers aangemaakt" in first
+
+        again = self.upload(_csv({}).encode()).content.decode()
+
+        assert "Opdrachten: niets gewijzigd" in again
+        assert "nieuwe gebruiker" not in again
+        assert "rolnaam" not in again
+
+    def test_new_users_are_listed_below_the_banner(self):
+        content = self.upload(_csv({}).encode()).content.decode()
+
+        heading = content.index("<h2>Nieuwe gebruikers</h2>")
+        assert heading > content.rindex("</nldd-banner>")
+        assert content.index("Carl Consultant (carl@rijksoverheid.nl)") > heading
+        assert reverse("admin-users") in content[heading:]
 
     def test_annotated_file_download(self):
         response = self.upload(

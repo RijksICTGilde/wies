@@ -37,10 +37,11 @@
       </li>
     </ul>
     </nldd-rich-text>
-    {# Nothing imported means the file itself was refused (none, no .csv, too large,
-       not UTF-8, unreadable, columns missing): the error belongs to the field.
+    {# Nothing imported without row errors means the file itself was refused (none,
+       no .csv, too large, not UTF-8, unreadable, columns missing, no rows): the
+       error belongs to the field. Row errors are no error of the field.
        Wired by hand as wire_field_errors does, since this is no Django form. #}
-    {% set file_errors = result.errors if result and not result.imported else [] %}
+    {% set file_errors = result.errors if result and not result.imported and not result.annotated_rows else [] %}
     <nldd-form-field label="CSV-bestand">
     <nldd-file-field name="csv_file" accept=".csv" {% if file_errors %}invalid unmet="{% for _ in file_errors %}error-csv_file-{{ loop.index }}{{ ' ' if not loop.last }}{% endfor %}"{% endif %}>
     </nldd-file-field>
@@ -52,6 +53,14 @@
       </nldd-validation-list>
     {% endif %}
     </nldd-form-field>
+    {# The banners carry a summary only: role="status"/"alert" with aria-atomic reads the
+       whole banner at once, which with a list of 40 row errors is 80 lines in one go.
+       The lists that grow sit below them as plain content, each under its own heading. #}
+    {% macro count_line(label, created, updated, deleted) -%}
+      {{ label }}: {% for n, word in ((created, "nieuw"), (updated, "bijgewerkt"), (deleted, "verwijderd")) if n %}<strong>{{ n }}</strong> {{ word }}{{ ", " if not loop.last }}{% else %}niets gewijzigd{% endfor %}
+    {%- endmacro %}
+    {% set n_errors = result.errors|length if result else 0 %}
+    {% set errors_found = "Er is 1 fout gevonden" if n_errors == 1 else "Er zijn " ~ n_errors ~ " fouten gevonden" %}
     {% if result and result.imported %}
       {% if result.success %}
         <nldd-banner variant="success" text="Import geslaagd" data-focus-on-load style="margin: 1rem 0;">
@@ -60,17 +69,19 @@
       {% endif %}
       <nldd-rich-text>
       <ul>
-        {% for label, key in (("Opdrachten", "assignments"), ("Plaatsingen", "placements"), ("Open aanvragen", "open_services")) %}
+        <li>{{ count_line("Opdrachten", result.assignments_created, result.assignments_updated, result.assignments_deleted) }}</li>
+        <li>{{ count_line("Plaatsingen", result.placements_created, result.placements_updated, result.placements_deleted) }}</li>
+        <li>{{ count_line("Aanvragen", result.open_services_created, result.open_services_updated, result.open_services_deleted) }}</li>
+        {% if result.users_created %}
           <li>
-            {{ label }}: <strong>{{ result[key ~ "_created"] }}</strong> nieuw, <strong>{{ result[key ~ "_updated"] }}</strong> bijgewerkt, <strong>{{ result[key ~ "_deleted"] }}</strong> verwijderd
+            <strong>{{ result.users_created }}</strong> {{ "nieuwe gebruiker" if result.users_created == 1 else "nieuwe gebruikers" }} aangemaakt (zie hieronder)
           </li>
-        {% endfor %}
-        <li>
-          <strong>{{ result.users_created }}</strong> nieuwe gebruikers aangemaakt
-        </li>
-        <li>
-          <strong>{{ result.skills_created }}</strong> nieuwe rollen aangemaakt
-        </li>
+        {% endif %}
+        {% if result.skills_created %}
+          <li>
+            <strong>{{ result.skills_created }}</strong> {{ "nieuwe rolnaam" if result.skills_created == 1 else "nieuwe rolnamen" }} aangemaakt
+          </li>
+        {% endif %}
       </ul>
       </nldd-rich-text>
       </nldd-banner>
@@ -81,14 +92,39 @@
       <nldd-rich-text>
       {% if result.annotated_rows %}
         <p>
-          Opdrachten met een fout zijn overgeslagen. <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
+          {% if result.imported %}
+            {{ errors_found }}; de opdrachten met een fout zijn overgeslagen.
+          {% else %}
+            Geen enkele opdracht kon worden geïmporteerd: {{ errors_found|lower }}. Er is niets gewijzigd.
+          {% endif %}
+          <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen (CSV)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
         </p>
+      {% else %}
+        <ul>
+          {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
+        </ul>
       {% endif %}
+      </nldd-rich-text>
+      </nldd-banner>
+    {% endif %}
+    {% if result and result.new_users %}
+      <nldd-rich-text>
+      <h2>Nieuwe gebruikers</h2>
+      <p>
+        Deze accounts zijn aangemaakt, zonder rol. Klopt een naam of adres niet? Een nieuwe upload ruimt het account niet op: verwijder het via <a href="{{ url('admin-users') }}">Beheer &gt; Gebruikers</a>.
+      </p>
+      <ul>
+        {% for user in result.new_users %}<li>{{ user.name }} ({{ user.email }})</li>{% endfor %}
+      </ul>
+      </nldd-rich-text>
+    {% endif %}
+    {% if result and result.annotated_rows %}
+      <nldd-rich-text>
+      <h2>Fouten per rij</h2>
       <ul>
         {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
       </ul>
       </nldd-rich-text>
-      </nldd-banner>
     {% endif %}
     <nldd-form-actions>
     <nldd-button appearance="primary" type="submit" text="Importeren"></nldd-button>

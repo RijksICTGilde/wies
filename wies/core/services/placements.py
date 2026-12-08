@@ -313,6 +313,14 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     result's ``annotated_rows`` hold the whole file again, every row in its place
     with an ``ERROR_COLUMN`` (empty on imported rows), for the download: the row
     numbers in the errors still point at the right rows there.
+
+    A file in which no opdracht is valid, or that holds none at all, changes
+    nothing: an earlier import is never wiped by a systematic error or an empty
+    sheet. The result then says ``imported: False``, the former with its
+    ``annotated_rows`` for the download.
+
+    ``new_users`` names the accounts the import made, by name and address: a
+    typo in an address makes one that no later upload removes.
     """
     read = _read_assignment_csv(csv_content)
     if isinstance(read, list):
@@ -330,6 +338,13 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
             continue  # Spreadsheets save trailing empty rows; they mean nothing.
         row = validator.row(number, raw, value)
         groups.setdefault(value(COL_NAME), []).append(row)
+    if not groups:
+        return {
+            "success": False,
+            "imported": False,
+            "errors": ["Het bestand bevat geen opdrachten."],
+            "annotated_rows": [],
+        }
     _flag_duplicate_placement_ids(groups)
     _flag_conflicting_primary_clients(groups)
 
@@ -351,10 +366,18 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         if reasons
         else []
     )
+    annotated = {
+        "annotated_rows": annotated_rows,
+        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
+        "delimiter": delimiter,
+    }
+    if not valid_groups:
+        return {"success": False, "imported": False, "errors": errors, **annotated}
 
     try:
         with transaction.atomic():
-            counts = _sync_imported_assignments(creator, valid_groups, request)
+            counts, new_users = _sync_imported_assignments(creator, valid_groups, request)
     except (DataError, IntegrityError, ValidationError, ValueError) as e:
         logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
         return {
@@ -368,11 +391,9 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         "success": not errors,
         "imported": True,
         **counts,
+        "new_users": new_users,
         "errors": errors,
-        "annotated_rows": annotated_rows,
-        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
-        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
-        "delimiter": delimiter,
+        **annotated,
     }
 
 
@@ -431,11 +452,12 @@ def _organization_rows(rows: list[_Row]) -> list[dict]:
     return sort_organization_rows(seen.values())
 
 
-def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> dict[str, int]:
+def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> tuple[dict[str, int], list[dict]]:
     """Updates, creates and deletes the imported opdrachten so they match ``groups``.
 
     Updates go through ``save_edit_specs``, like an edit in the UI: a field whose
-    value is unchanged is not written and leaves no event.
+    value is unchanged is not written and leaves no event. Returns the counts and
+    the users it made, by name.
     """
     counts = dict.fromkeys(
         (
@@ -463,6 +485,7 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
     }
 
     colleagues: dict[str, Colleague] = {}
+    new_users: list[dict] = []
 
     def colleague_for(person: _Person) -> Colleague:
         key = person.email.lower()
@@ -470,6 +493,8 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
             colleague, created = _colleague_with_user(creator, person, request)
             colleagues[key] = colleague
             counts["users_created"] += created
+            if created:
+                new_users.append({"name": colleague.name, "email": person.email})
         return colleagues[key]
 
     skills: dict[str, Skill] = {}
@@ -550,7 +575,7 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
         )
         counts["assignments_deleted"] += 1
 
-    return counts
+    return counts, sorted(new_users, key=lambda user: user["name"].lower())
 
 
 def _create_imported_assignment(creator, fields: dict, request) -> Assignment:

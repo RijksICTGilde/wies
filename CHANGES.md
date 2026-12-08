@@ -13,6 +13,8 @@ This files lists the changes during the lifetime of this project.
 - 894: the opdracht import gets a required "Plaatsing - id" column; a re-upload updates the records it already knows (writing only what changed), creates new ones and deletes the ones no longer in the file, instead of replacing everything
 - 894: the opdracht import asks for confirmation before it updates and deletes earlier imported records
 - 894: after an opdracht import the page title and focus name the outcome, and a refused file is reported on the file field itself
+- 894: the import result lists the users it created by name and address, keeps row errors out of the banner, and leaves out zero counts
+- 894: an opdracht import in which no opdracht is valid, or an empty file, changes nothing and reports "Import mislukt"
 - 894: saving an edit form leaves fields whose value did not change untouched
 
 ## 2026-12-03

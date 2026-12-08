@@ -113,10 +113,10 @@
         <em>Wies</em> in het voorbeeld).
       </li>
       <li>
-        <strong>Een rol zonder consultant wordt een open aanvraag.</strong> Vul
-        je alleen <code>Consultant - Rol</code> in en laat je de naam en het
-        e-mailadres leeg, dan komt de rol als open aanvraag bij de opdracht te
-        staan (zie <em>Cloud Migratie</em> in het voorbeeld).
+        <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
+        alleen <code>Consultant - Rol</code> in en laat je de naam en het
+        e-mailadres leeg, dan komt de rol als aanvraag bij de opdracht te staan
+        (zie <em>Cloud Migratie</em> in het voorbeeld).
       </li>
       <li>
         <strong>Elke rij heeft een eigen plaatsing-id.</strong> Aan dat id
@@ -337,9 +337,9 @@
         <tr>
           <td><code>Plaatsing - id</code></td>
           <td>
-            Het id van de plaatsing (of open aanvraag) uit OTYS. Verplicht op
-            elke rij met een rol of consultant, en uniek in het bestand.
-            Hergebruik nooit het id van een andere plaatsing: Wies zou die dan
+            Het id van de plaatsing (of aanvraag) uit OTYS. Verplicht op elke
+            rij met een rol of consultant, en uniek in het bestand. Hergebruik
+            nooit het id van een andere plaatsing: Wies zou die dan
             overschrijven.
           </td>
         </tr>
@@ -413,6 +413,8 @@
         dat bestand. Verbeter de rijen, haal de kolom <code>Fout</code> weer weg
         (of laat hem staan: Wies negeert hem) en upload het volledige bestand
         opnieuw; zolang een opdracht een fout bevat, staat hij niet in Wies.
+        Heeft elke opdracht in het bestand een fout, of staan er geen opdrachten
+        in, dan verandert Wies niets: de vorige import blijft dan staan.
       </li>
     </ul>
     <p>Vragen? Neem contact op met het Wies-team.</p>
