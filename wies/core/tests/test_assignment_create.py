@@ -114,7 +114,7 @@ class AssignmentCreateTest(TestCase):
         assert picker is not None
         assert 'role="group"' in picker.group(1)
         assert 'aria-label="Opdrachtgever(s)"' in picker.group(1)
-        assert "<nldd-form-field-help-text>Minimaal 1 opdrachtgever.</nldd-form-field-help-text>" in html
+        assert 'help-text="Minimaal 1 opdrachtgever."' in html
         # field_error_description.js hands the help text to the button, which
         # nldd-form-field does not describe.
         assert '<nldd-button id="assignment-org-trigger-btn" data-help-description' in html
