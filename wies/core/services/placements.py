@@ -71,7 +71,7 @@ def filter_visible_placements(queryset, today):
 
 
 # The opdracht CSV, by the header the file writes (``opdracht_import_voorbeeld.csv``,
-# ``docs/opdracht_import_toelichting.md``). Headers match case-insensitively: the
+# ``static/opdracht_import_toelichting.html``). Headers match case-insensitively: the
 # example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
 COL_NAME = "Opdracht - naam"
 COL_DESCRIPTION = "Opdracht - beschrijving"
@@ -261,7 +261,7 @@ def _read_assignment_csv(csv_content: str):
 def create_assignments_from_csv(creator, csv_content: str, request=None):
     """Replaces the imported opdrachten with the ones in the CSV.
 
-    The columns are ``ASSIGNMENT_CSV_COLUMNS``; ``docs/opdracht_import_toelichting.md``
+    The columns are ``ASSIGNMENT_CSV_COLUMNS``; ``static/opdracht_import_toelichting.html``
     explains them to the people filling the file in. Rows sharing an opdracht name
     form one opdracht, whose details come from its first row. A row with a role but
     no consultant becomes an open request.

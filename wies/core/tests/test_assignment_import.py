@@ -479,15 +479,15 @@ class ImportViewTest(ImportTestCase):
 
         assert "Opdrachten importeren" in content
         assert "opdracht_import_voorbeeld.csv" in content
-        assert "opdracht_import_toelichting.docx" in content
-        assert "opdrachtgevers_koppeltabel.xlsx" in content
+        assert "opdracht_import_toelichting.html" in content
+        assert "opdrachtgevers_koppeltabel.csv" in content
 
     def test_downloads_exist(self):
         static = Path(__file__).resolve().parents[1] / "static"
         for name in (
             "opdracht_import_voorbeeld.csv",
-            "opdracht_import_toelichting.docx",
-            "opdrachtgevers_koppeltabel.xlsx",
+            "opdracht_import_toelichting.html",
+            "opdrachtgevers_koppeltabel.csv",
         ):
             assert (static / name).is_file(), name
 
