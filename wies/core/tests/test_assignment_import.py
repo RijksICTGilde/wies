@@ -636,6 +636,12 @@ class ImportViewTest(ImportTestCase):
         assert "opdracht_import_toelichting.html" in content
         assert "opdrachtgevers_koppeltabel.csv" in content
 
+    def test_import_asks_for_confirmation(self):
+        """An upload updates and deletes earlier imported records, so one click must not do it unasked (WCAG 3.3.4)."""
+        content = self.client.get(self.url).content.decode()
+
+        assert 'data-confirm="Wies werkt de eerder geïmporteerde opdrachten bij' in content
+
     def test_downloads_exist(self):
         static = Path(__file__).resolve().parents[1] / "static"
         for name in (

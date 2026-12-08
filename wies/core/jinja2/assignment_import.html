@@ -15,7 +15,8 @@
   <form novalidate
         method="post"
         action="{{ url('assignment-import-csv') }}"
-        enctype="multipart/form-data">
+        enctype="multipart/form-data"
+        data-confirm="Wies werkt de eerder geïmporteerde opdrachten bij met dit bestand en verwijdert plaatsingen en opdrachten die er niet meer in staan. Doorgaan?">
     {{ get_csrf_hidden_input(request) }}
     <nldd-rich-text>
     <p>
