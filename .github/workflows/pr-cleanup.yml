@@ -87,7 +87,7 @@ jobs:
 
       - name: Cleanup ZAD deployment and moving image tag
         continue-on-error: true
-        uses: RijksICTGilde/zad-actions/cleanup@4217ceaa5c347f3c6d16142b5ad8ab94110c4cdb # v4.4.0
+        uses: RijksICTGilde/zad-actions/cleanup@fca76d85e8b8ba6033f5f1c3a680e99b5ace6a83 # v4.5.0
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
@@ -98,20 +98,6 @@ jobs:
               {"org": "rijksictgilde", "name": "wies", "tag": "${{ env.IMAGE_TAG }}"},
               {"org": "rijksictgilde", "name": "wies-worker", "tag": "${{ env.IMAGE_TAG }}"}
             ]
-
-      # The action only deletes the preview comment on pull_request events.
-      - name: Delete preview comment
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          COMMENT_HEADER: "## 🚀 Preview Deployment"
-        run: |
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-            --jq ".[] | select(.body | startswith(\"${COMMENT_HEADER}\")) | .id" \
-            | while read -r COMMENT_ID; do
-                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}"
-              done
 
       # Multi-arch note: deletes by tag only; arch-specific untagged manifests
       # would be left for the weekly snok sweep to catch.

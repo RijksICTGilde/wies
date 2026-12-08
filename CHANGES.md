@@ -6,6 +6,7 @@ This files lists the changes during the lifetime of this project.
 
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
+- 892: (internal) PR preview deployments are also removed when a PR with a merge conflict is closed, and a daily job removes any preview deployment and image whose PR is no longer open; previews no longer create a GitHub environment
 
 ## 2026-12-03
 
@@ -18,7 +19,6 @@ This files lists the changes during the lifetime of this project.
 - 882: a Gebruikersbeheerder can delete their own account without an error; they are logged out right away
 - 881: opening a beheer or business-management page while logged out now leads to the login instead of the "Geen toegang" page
 - 877: remove staging deployment from pipeline
-- 892: (internal) PR preview deployments are also removed when a PR with a merge conflict is closed, and a daily job removes any preview deployment and image whose PR is no longer open; previews no longer create a GitHub environment
 
 ## 2026-11-23
 

@@ -1,7 +1,7 @@
 name: PR Scheduled Cleanup
 
 # Safety net for PR Cleanup: removes every pr-* ZAD deployment whose PR is no
-# longer open, plus its image. Catches what the close event misses, such as a
+# longer open, plus its images. Catches what the close event misses, such as a
 # ZAD API outage during the close.
 on:
   schedule:
@@ -17,91 +17,32 @@ concurrency:
   group: pr-scheduled-cleanup
   cancel-in-progress: false
 
-env:
-  ZAD_CLI_VERSION: v0.14.1
-
-# Deny by default; each job grants itself the minimum it needs.
+# Deny by default; the job grants itself the minimum it needs.
 permissions: {}
 
 jobs:
-  find:
-    runs-on: ubuntu-latest
-
-    permissions:
-      pull-requests: read
-
-    outputs:
-      stale: ${{ steps.stale.outputs.stale }}
-
-    steps:
-      - name: Install zadctl
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/RijksICTGilde/zad-cli/releases/download/${ZAD_CLI_VERSION}"
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -O "${BASE}/zadctl_linux_amd64.tar.gz" -O "${BASE}/SHA256SUMS"
-          sha256sum -c SHA256SUMS --ignore-missing
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf zadctl_linux_amd64.tar.gz -C "$HOME/.local/bin" zadctl
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: List pr-* deployments whose PR is not open
-        id: stale
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ZAD_API_KEY: ${{ secrets.ZAD_API_KEY }}
-          ZAD_PROJECT_ID: wies
-        run: |
-          set -euo pipefail
-          # Assigned first: a failure inside `for ... in $(...)` does not trip
-          # set -e and would read as "nothing to clean".
-          PR_NUMS=$(zadctl --json deployment list \
-            | jq -r '.[].deployment | select(test("^pr-[0-9]+$")) | ltrimstr("pr-")')
-          STALE="[]"
-          for NUM in $PR_NUMS; do
-            STATE=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUM}" --jq .state)
-            if [ "$STATE" != "open" ]; then
-              echo "Stale: pr-${NUM} (PR is ${STATE})"
-              STALE=$(jq -c --argjson n "$NUM" '. + [$n]' <<<"$STALE")
-            fi
-          done
-          echo "stale=${STALE}" >> "$GITHUB_OUTPUT"
-
   cleanup:
-    needs: find
-    if: needs.find.outputs.stale != '[]' && github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
 
     permissions:
       packages: write
-
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        pr: ${{ fromJSON(needs.find.outputs.stale) }}
+      pull-requests: read
 
     steps:
-      - name: Cleanup ZAD deployment and image
-        id: cleanup
-        uses: RijksICTGilde/zad-actions/cleanup@4217ceaa5c347f3c6d16142b5ad8ab94110c4cdb # v4.4.0
+      # Previews have no GitHub environment, so the deployments are found in ZAD.
+      # fail-on-error turns the run red when a PR state could not be read or a
+      # delete failed; the next run retries both.
+      - name: Cleanup stale PR deployments and images
+        uses: RijksICTGilde/zad-actions/scheduled-cleanup@fca76d85e8b8ba6033f5f1c3a680e99b5ace6a83 # v4.5.0
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
-          deployment-name: pr-${{ matrix.pr }}
-          delete-container: true
-          containers: |
-            [
-              {"org": "rijksictgilde", "name": "wies", "tag": "pr-${{ matrix.pr }}"},
-              {"org": "rijksictgilde", "name": "wies-worker", "tag": "pr-${{ matrix.pr }}"}
-            ]
-
-      # The action does not fail when ZAD refuses the delete. The find job only
-      # lists deployments that exist, so anything but a delete is an error.
-      - name: Fail when the deployment is still there
-        if: steps.cleanup.outputs.zad-deleted != 'true'
-        env:
-          PR_NUM: ${{ matrix.pr }}
-        run: |
-          echo "::error::Could not delete ZAD deployment pr-${PR_NUM}; retried on the next run"
-          exit 1
+          source: zad
+          environment-pattern: "^pr-[0-9]+$"
+          dry-run: ${{ github.event.inputs.dry_run || 'false' }}
+          fail-on-error: "true"
+          delete-github-env: "false"
+          delete-github-deployments: "false"
+          delete-container: "true"
+          container-org: rijksictgilde
+          container-names: wies wies-worker
