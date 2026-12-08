@@ -122,7 +122,16 @@ ERROR_COLUMN = "Fout"
 # sync (``sync_all_otys_iir_records``) is not scheduled, so nothing else writes it.
 IMPORT_SOURCE = "otys_iir"
 
-_SKILL_MAX_LENGTH = Skill._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — _meta is Django's documented model-introspection API
+# The column limits, from the fields they land in: a longer value would fail the
+# whole import on save instead of the one row. ``_meta`` is Django's documented
+# model-introspection API.
+_SKILL_MAX_LENGTH = Skill._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
+_NAME_MAX_LENGTH = Assignment._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
+_EMAIL_MAX_LENGTH = User._meta.get_field("email").max_length  # noqa: SLF001 (private member access) — see above
+_FIRST_NAME_MAX_LENGTH = User._meta.get_field("first_name").max_length  # noqa: SLF001 (private member access) — see above
+_LAST_NAME_MAX_LENGTH = User._meta.get_field("last_name").max_length  # noqa: SLF001 (private member access) — see above
+# The colleague's name is "<voornaam> <achternaam>", so the two share this limit.
+_FULL_NAME_MAX_LENGTH = Colleague._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
 
 
 @dataclass
@@ -161,9 +170,14 @@ class _RowValidator:
         row = _Row(number=number, raw=raw)
         if not value(COL_NAME):
             row.errors.append("de opdrachtnaam ontbreekt")
+        elif len(value(COL_NAME)) > _NAME_MAX_LENGTH:
+            row.errors.append(f"de opdrachtnaam is langer dan {_NAME_MAX_LENGTH} tekens")
         row.description = value(COL_DESCRIPTION)
         row.start_date = self._date(row, value(COL_START_DATE), "startdatum")
         row.end_date = self._date(row, value(COL_END_DATE), "einddatum")
+        if row.start_date and row.end_date and row.end_date < row.start_date:
+            # As the form refuses it (``_validate_period``): imported, it could not be fixed in Wies.
+            row.errors.append("de einddatum ligt voor de startdatum")
         row.owner = self._person(
             row,
             "business manager",
@@ -219,8 +233,18 @@ class _RowValidator:
                 problems.append(f"het e-mailadres '{email}' van de {label} is geen overheidsadres")
             elif not may_change_email(self.creator, "", email):
                 problems.append(f"alleen een applicatiebeheerder mag een gebruiker toevoegen op '{email}'")
+        if len(email) > _EMAIL_MAX_LENGTH:
+            problems.append(f"het e-mailadres van de {label} is langer dan {_EMAIL_MAX_LENGTH} tekens")
         if not first_name or not last_name:
             problems.append(f"voornaam en achternaam van de {label} zijn verplicht als het e-mailadres is ingevuld")
+        elif len(first_name) > _FIRST_NAME_MAX_LENGTH:
+            problems.append(f"de voornaam van de {label} is langer dan {_FIRST_NAME_MAX_LENGTH} tekens")
+        elif len(last_name) > _LAST_NAME_MAX_LENGTH:
+            problems.append(f"de achternaam van de {label} is langer dan {_LAST_NAME_MAX_LENGTH} tekens")
+        elif len(f"{first_name} {last_name}") > _FULL_NAME_MAX_LENGTH:
+            problems.append(
+                f"voornaam en achternaam van de {label} zijn samen langer dan {_FULL_NAME_MAX_LENGTH - 1} tekens"
+            )
         row.errors.extend(problems)
         if problems:
             return None
@@ -307,6 +331,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         row = validator.row(number, raw, value)
         groups.setdefault(value(COL_NAME), []).append(row)
     _flag_duplicate_placement_ids(groups)
+    _flag_conflicting_primary_clients(groups)
 
     errors = []
     reasons: dict[int, str] = {}  # row number → what the error column says
@@ -364,6 +389,23 @@ def _flag_duplicate_placement_ids(groups: dict[str, list[_Row]]) -> None:
         for row in rows:
             others = ", ".join(str(other.number) for other in rows if other is not row)
             row.errors.append(f"plaatsing-id '{placement_id}' staat ook op rij {others}")
+
+
+def _flag_conflicting_primary_clients(groups: dict[str, list[_Row]]) -> None:
+    """An opdracht has one primary opdrachtgever, so a later row naming another in ``COL_CLIENT_1`` is an error."""
+    for rows in groups.values():
+        first: tuple[_Row, OrganizationUnit] | None = None
+        for row in rows:
+            primary = next((organization for organization, role in row.clients if role == "PRIMARY"), None)
+            if primary is None:
+                continue
+            if first is None:
+                first = (row, primary)
+            elif primary.id != first[1].id:
+                row.errors.append(
+                    f"een andere '{COL_CLIENT_1}' dan op rij {first[0].number}; "
+                    "een opdracht heeft één primaire opdrachtgever"
+                )
 
 
 def _claim_assignment(rows: list[_Row], services: dict[str, Service], claimed: set[int]) -> Assignment | None:

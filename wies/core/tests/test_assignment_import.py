@@ -524,6 +524,54 @@ class ErrorTest(ImportTestCase):
     def test_role_too_long(self):
         self.assert_skipped({"Consultant - Rol": "x" * 31}, "langer dan 30")
 
+    def test_end_date_before_start_date(self):
+        self.assert_skipped(
+            {"Opdracht - startdatum": "31-12-2026", "Opdracht - einddatum": "01-01-2026"},
+            "einddatum ligt voor de startdatum",
+        )
+
+    def test_end_date_on_start_date_is_fine(self):
+        result = self.run_import(_csv({"Opdracht - startdatum": "01-01-2026", "Opdracht - einddatum": "01-01-2026"}))
+
+        assert result["success"] is True, result["errors"]
+
+    def test_opdracht_name_too_long(self):
+        self.assert_skipped({"Opdracht - naam": "F" * 201}, "opdrachtnaam is langer dan 200")
+
+    def test_email_too_long(self):
+        long_email = "carl@" + ".".join(["x" * 60] * 4) + ".rijksoverheid.nl"
+        self.assert_skipped({"Consultant - email": long_email}, "e-mailadres van de consultant is langer dan 254")
+
+    def test_first_name_too_long(self):
+        self.assert_skipped({"Business manager - voornaam": "x" * 151}, "voornaam van de business manager is langer")
+
+    def test_last_name_too_long(self):
+        self.assert_skipped({"Consultant - Achternaam": "x" * 151}, "achternaam van de consultant is langer")
+
+    def test_full_name_too_long(self):
+        self.assert_skipped(
+            {"Consultant - Voornaam": "x" * 100, "Consultant - Achternaam": "y" * 100}, "samen langer dan 199"
+        )
+
+    def test_second_primary_client_in_one_opdracht(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": BZK_URL},
+                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": AZ_URL},
+            )
+        )
+
+        assert result["imported"] is True
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert len(result["errors"]) == 1
+        assert result["errors"][0].startswith("Rij 4: een andere 'Opdrachtgever 1 URL' dan op rij 3")
+
+    def test_same_primary_client_on_two_rows_is_fine(self):
+        result = self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}, {"Opdrachtgever 1 URL": BZK_URL + "/"}))
+
+        assert result["success"] is True, result["errors"]
+
     def test_missing_name(self):
         result = self.run_import(_csv({"Opdracht - naam": ""}))
 
