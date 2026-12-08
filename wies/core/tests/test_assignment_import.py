@@ -487,6 +487,30 @@ class UserTest(ImportTestCase):
         assert User.objects.filter(email="bea@rijksoverheid.nl").count() == 1
 
 
+@override_settings(STAFF_EMAILS=["carl@rijksoverheid.nl"])
+class StaffAddressTest(ImportTestCase):
+    """Only an Applicatiebeheerder may create an account on a STAFF_EMAILS address; linking one is fine."""
+
+    def test_existing_account_on_a_staff_address_is_linked(self):
+        existing = User.objects.create_user(email="carl@rijksoverheid.nl", first_name="Carl", last_name="Beheer")
+        colleague = Colleague.objects.create(user=existing, name="Carl Beheer", email=existing.email, source="wies")
+
+        result = self.run_import(_csv({}))
+
+        assert result["success"] is True, result["errors"]
+        assert Placement.objects.get().colleague == colleague
+        assert [user["email"] for user in result["new_users"]] == ["bea@rijksoverheid.nl"]
+
+    def test_no_account_on_a_staff_address_skips_the_opdracht(self):
+        result = self.run_import(_csv({}))
+
+        assert result["imported"] is False
+        assert result["errors"] == [
+            "Rij 2: alleen een applicatiebeheerder mag een gebruiker toevoegen op 'carl@rijksoverheid.nl'"
+        ]
+        assert not User.objects.filter(email="carl@rijksoverheid.nl").exists()
+
+
 class NewUsersTest(ImportTestCase):
     """The result names the accounts it made: a typo in an address makes one no later upload removes."""
 

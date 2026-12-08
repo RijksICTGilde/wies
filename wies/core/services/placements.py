@@ -165,6 +165,7 @@ class _RowValidator:
         self.excluded_org_ids = get_excluded_org_ids()
         self.suborganizations: dict[str, Suborganization | None] = {}
         self.organizations: dict[str, OrganizationUnit | None] = {}
+        self.users: dict[str, bool] = {}
 
     def row(self, number: int, raw: dict[str, str], value) -> _Row:
         row = _Row(number=number, raw=raw)
@@ -231,7 +232,9 @@ class _RowValidator:
         else:
             if not is_allowed_email_domain(email):
                 problems.append(f"het e-mailadres '{email}' van de {label} is geen overheidsadres")
-            elif not may_change_email(self.creator, "", email):
+            # Guards creating an account only: an existing one is linked as it is
+            # (``_colleague_with_user``), so an Applicatiebeheerder on the file is fine.
+            elif not may_change_email(self.creator, "", email) and not self._has_user(email):
                 problems.append(f"alleen een applicatiebeheerder mag een gebruiker toevoegen op '{email}'")
         if len(email) > _EMAIL_MAX_LENGTH:
             problems.append(f"het e-mailadres van de {label} is langer dan {_EMAIL_MAX_LENGTH} tekens")
@@ -249,6 +252,12 @@ class _RowValidator:
         if problems:
             return None
         return _Person(first_name, last_name, email, suborganization)
+
+    def _has_user(self, email: str) -> bool:
+        key = email.lower()
+        if key not in self.users:
+            self.users[key] = User.objects.filter(email__iexact=email).exists()
+        return self.users[key]
 
     def _suborganization(self, row: _Row, name: str) -> Suborganization | None:
         if not name:
