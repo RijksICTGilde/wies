@@ -49,6 +49,7 @@ from wies.core.services.aanvragen import (
     standplaats_labels,
 )
 from wies.core.services.assignments import (
+    assignment_audit_snapshot,
     assignment_create_specs,
     assignment_edit_specs,
     create_assignment_from_specs,
@@ -483,7 +484,7 @@ def assignment_delete(request, public_id):
         # referencing the internal id, not the public_id.
         assignment_pk = assignment.id
         # Snapshot related rows before they cascade away.
-        context = _assignment_audit_snapshot(assignment)
+        context = assignment_audit_snapshot(assignment)
         # Atomic so a failed audit insert rolls back the delete: losing the
         # opdracht without a trace would be the worst outcome.
         with transaction.atomic():
@@ -500,24 +501,6 @@ def assignment_delete(request, public_id):
         messages.success(request, f"Opdracht '{name}' succesvol verwijderd")
         return hx_redirect(page_url_behind_panel(request))
     return HttpResponse(status=405)
-
-
-def _assignment_audit_snapshot(assignment) -> dict:
-    """Snapshot for the create/delete audit event: every rol with who fills it
-    (``"Java (Robbert)"``) or ``"open"``, plus the opdrachtgevers and the name.
-    One entry per rol, so placements aren't duplicated."""
-    services = []
-    for s in assignment.services.select_related("skill").prefetch_related("placements__colleague"):
-        rol = s.skill.name if s.skill_id else s.description
-        names = [p.colleague.name for p in s.placements.all()]
-        services.append(f"{rol} ({', '.join(names) if names else 'open'})")
-    organizations = [rel.organization.label or rel.organization.name for rel in assignment.organization_relations.all()]
-    snapshot = {"name": assignment.name}
-    if services:
-        snapshot["services"] = services
-    if organizations:
-        snapshot["organizations"] = organizations
-    return snapshot
 
 
 @require_POST
@@ -580,7 +563,7 @@ def assignment_create_sheet(request):
             object_id=assignment.id,
             user=request.user,
             request=request,
-            context=_assignment_audit_snapshot(assignment),
+            context=assignment_audit_snapshot(assignment),
         )
         sep = "&" if "?" in return_to else "?"
         path = f"{return_to}{sep}opdracht={assignment.public_id}"

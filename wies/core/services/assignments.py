@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import urllib.parse
+from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError
@@ -15,6 +17,8 @@ from wies.core.inline_edit.audit import emit_inline_edit_audit_event
 from wies.core.models import Assignment, AssignmentOrganizationUnit, Placement, Service, Skill
 from wies.core.permission_engine import Verb, has_permission
 from wies.core.querysets import annotate_placement_dates
+from wies.core.services.events import create_event
+from wies.core.services.suborganizations import get_suborganization_by_name
 
 if TYPE_CHECKING:
     from datetime import date
@@ -454,3 +458,98 @@ def onboarding_assignments(colleague: Colleague | None, user=None) -> list[dict]
             assignment_specs, service_specs = onboarding_edit_specs(entry, user)
             entry["user_can_edit"] = bool(assignment_specs or service_specs)
     return entries
+
+
+def assignment_audit_snapshot(assignment) -> dict:
+    """Snapshot for the create/delete audit event: every rol with who fills it
+    (``"Java (Robbert)"``) or ``"open"``, plus the opdrachtgevers and the name.
+    One entry per rol, so placements aren't duplicated."""
+    services = []
+    for s in assignment.services.select_related("skill").prefetch_related("placements__colleague"):
+        rol = s.skill.name if s.skill_id else s.description
+        names = [p.colleague.name for p in s.placements.all()]
+        services.append(f"{rol} ({', '.join(names) if names else 'open'})")
+    organizations = [rel.organization.label or rel.organization.name for rel in assignment.organization_relations.all()]
+    snapshot = {"name": assignment.name}
+    if services:
+        snapshot["services"] = services
+    if organizations:
+        snapshot["organizations"] = organizations
+    return snapshot
+
+
+# The colleagues OTYS manages: their placements come in with the OTYS import.
+OTYS_SUBORGANIZATIONS = ("Rijks ICT Gilde", "I-Interim Rijk", "Rijksconsultants", "Rijks I-Traineeship")
+
+
+@dataclass
+class ClearedAssignment:
+    name: str
+    colleagues: list[str]
+    deleted: bool
+
+
+@dataclass
+class PlacementCleanup:
+    assignments: list[ClearedAssignment] = field(default_factory=list)
+    placements_deleted: int = 0
+    services_deleted: int = 0
+    assignments_deleted: int = 0
+
+
+def remove_suborganization_placements(suborganization_names, *, apply: bool) -> PlacementCleanup:
+    """Removes the Wies placements of colleagues in these suborganizations.
+
+    A Wies role left without anyone goes too, and so does a Wies opdracht left
+    without roles; a role that was open before is an aanvraag and stays. Without
+    ``apply`` everything runs and is rolled back, so the report is exact.
+    An unknown suborganization name raises SuborganizationNotFoundError.
+    """
+    suborganizations = [get_suborganization_by_name(name) for name in suborganization_names]
+    placements = (
+        Placement.objects.filter(source="wies", colleague__suborganization__in=suborganizations)
+        .select_related("colleague", "service__assignment")
+        .order_by("service__assignment__name", "colleague__name")
+    )
+    by_assignment = defaultdict(list)
+    for placement in placements:
+        by_assignment[placement.service.assignment].append(placement)
+
+    cleanup = PlacementCleanup()
+    with transaction.atomic():
+        for assignment, removed in by_assignment.items():
+            cleanup.assignments.append(_remove_placements(assignment, removed, cleanup))
+        if not apply:
+            transaction.set_rollback(True)
+    return cleanup
+
+
+def _remove_placements(assignment, placements, cleanup: PlacementCleanup) -> ClearedAssignment:
+    spec = AssignmentEditables.services
+    before = spec.audit_state(assignment)
+    snapshot = assignment_audit_snapshot(assignment)
+    services = {placement.service for placement in placements}
+
+    Placement.objects.filter(pk__in=[p.pk for p in placements]).delete()
+    cleanup.placements_deleted += len(placements)
+    emptied = [s.pk for s in services if s.source == "wies" and not s.placements.exists()]
+    Service.objects.filter(pk__in=emptied).delete()
+    cleanup.services_deleted += len(emptied)
+
+    cleared = ClearedAssignment(
+        name=assignment.name,
+        colleagues=[p.colleague.name for p in placements],
+        deleted=assignment.source == "wies" and not assignment.services.exists(),
+    )
+    if cleared.deleted:
+        assignment_pk = assignment.pk
+        assignment.delete()
+        cleanup.assignments_deleted += 1
+        create_event(
+            object_type="Assignment", action="delete", source="system", object_id=assignment_pk, context=snapshot
+        )
+    else:
+        emit_inline_edit_audit_event(
+            AssignmentEditables, spec, assignment, before, spec.audit_state(assignment), None, source="system"
+        )
+    return cleared

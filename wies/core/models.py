@@ -439,8 +439,9 @@ class EventAction(models.TextChoices):
 class EventSource(models.TextChoices):
     USER = "user", "Gebruiker"
     SYNC = "sync", "Sync"
-    # No actor: the deploy did it. Today only ensure_initial_user, which grants
-    # roles from an environment variable and so has nobody to attribute them to.
+    # No actor: the deploy or an operator's management command did it, e.g.
+    # ensure_initial_user (roles from an environment variable) and
+    # remove_suborganization_placements.
     SYSTEM = "system", "Systeem"
 
 

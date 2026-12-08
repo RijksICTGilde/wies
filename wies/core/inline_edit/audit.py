@@ -10,7 +10,9 @@ from wies.core.inline_edit.base import Editable, EditableCollection, EditableGro
 from wies.core.services.events import create_event
 
 
-def record_editable_change(editable, obj, object_type, old_value, new_value, user, request=None) -> None:
+def record_editable_change(
+    editable, obj, object_type, old_value, new_value, user, request=None, source: str = "user"
+) -> None:
     to_state = editable.audit_state or (lambda v: v)
     old_state = to_state(old_value)
     new_state = to_state(new_value)
@@ -19,7 +21,7 @@ def record_editable_change(editable, obj, object_type, old_value, new_value, use
     create_event(
         object_type=object_type,
         action="update",
-        source="user",
+        source=source,
         object_id=obj.id,
         user=user,
         request=request,
@@ -46,20 +48,27 @@ def _diff_collection_state(old_state: list[dict], new_state: list[dict]) -> list
 
 
 def emit_inline_edit_audit_event(
-    editable_set, spec, obj, before, after, user, *, child_editables=None, request=None
+    editable_set, spec, obj, before, after, user, *, child_editables=None, request=None, source: str = "user"
 ) -> None:
     object_type = editable_set.audit_type()
     if object_type is None:
         return
 
     if isinstance(spec, Editable):
-        record_editable_change(spec, obj, object_type, before, after, user, request=request)
+        record_editable_change(spec, obj, object_type, before, after, user, request=request, source=source)
         return
 
     if isinstance(spec, EditableGroup):
         for child in child_editables or []:
             record_editable_change(
-                child, obj, object_type, before.get(child.name), after.get(child.name), user, request=request
+                child,
+                obj,
+                object_type,
+                before.get(child.name),
+                after.get(child.name),
+                user,
+                request=request,
+                source=source,
             )
         return
 
@@ -72,7 +81,7 @@ def emit_inline_edit_audit_event(
         create_event(
             object_type=object_type,
             action="update",
-            source="user",
+            source=source,
             object_id=obj.id,
             user=user,
             request=request,

@@ -4,6 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
+- XXX: (internal) command `remove_suborganization_placements` removes the Wies placements of RIG, IIR, RC and RIT colleagues (and the roles and opdrachten left empty), so the OTYS import does not create duplicates; dry run unless `--apply`
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
 
