@@ -306,32 +306,14 @@ def _read_assignment_csv(csv_content: str):
 def create_assignments_from_csv(creator, csv_content: str, request=None):
     """Brings the imported opdrachten in line with the CSV.
 
-    The columns are ``ASSIGNMENT_CSV_COLUMNS``; ``static/opdracht_import_toelichting.html``
-    explains them to the people filling the file in. Rows sharing an opdracht name
-    form one opdracht, whose details come from its first row. A row with a role but
-    no consultant becomes an open request. Each row with a role or consultant carries
-    a plaatsing-id, unique in the file.
+    Rows sharing an opdracht name form one opdracht (details from its first row).
+    The plaatsing-id matches rows across uploads: known ids update, new ones are
+    created, missing ones are deleted (with their opdracht once empty).
 
-    The plaatsing-id is what a re-upload recognises: a known one updates its record
-    (and only writes when something changed), a new one is created, and an imported
-    record whose id is no longer in the file is deleted — its opdracht too, once
-    nothing of it is left. An opdracht is found through its plaatsingen. Users made
-    for business managers and consultants stay: they get no role, and an existing
-    user is linked as is.
-
-    The whole file is checked before anything is written. An opdracht with a faulty
-    row is skipped as a whole, the others land. When anything was skipped, the
-    result's ``annotated_rows`` hold the whole file again, every row in its place
-    with an ``ERROR_COLUMN`` (empty on imported rows), for the download: the row
-    numbers in the errors still point at the right rows there.
-
-    A file in which no opdracht is valid, or that holds none at all, changes
-    nothing: an earlier import is never wiped by a systematic error or an empty
-    sheet. The result then says ``imported: False``, the former with its
-    ``annotated_rows`` for the download.
-
-    ``new_users`` names the accounts the import made, by name and address: a
-    typo in an address makes one that no later upload removes.
+    An opdracht with a faulty row is skipped as a whole; ``annotated_rows`` then
+    holds the full file with an ``ERROR_COLUMN`` for download. A file with no valid
+    opdracht changes nothing (``imported: False``), so an earlier import is never
+    wiped. ``new_users`` lists accounts the import created.
     """
     read = _read_assignment_csv(csv_content)
     if isinstance(read, list):
