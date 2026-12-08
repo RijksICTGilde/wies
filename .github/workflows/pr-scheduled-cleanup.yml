@@ -1,0 +1,48 @@
+name: PR Scheduled Cleanup
+
+# Safety net for PR Cleanup: removes every pr-* ZAD deployment whose PR is no
+# longer open, plus its images. Catches what the close event misses, such as a
+# ZAD API outage during the close.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "If true, list stale deployments without deleting"
+        required: false
+        default: "false"
+
+concurrency:
+  group: pr-scheduled-cleanup
+  cancel-in-progress: false
+
+# Deny by default; the job grants itself the minimum it needs.
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    permissions:
+      packages: write
+      pull-requests: read
+
+    steps:
+      # Previews have no GitHub environment, so the deployments are found in ZAD.
+      # fail-on-error turns the run red when a PR state could not be read or a
+      # delete failed; the next run retries both.
+      - name: Cleanup stale PR deployments and images
+        uses: RijksICTGilde/zad-actions/scheduled-cleanup@fca76d85e8b8ba6033f5f1c3a680e99b5ace6a83 # v4.5.0
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: wies
+          source: zad
+          environment-pattern: "^pr-[0-9]+$"
+          dry-run: ${{ github.event.inputs.dry_run || 'false' }}
+          fail-on-error: "true"
+          delete-github-env: "false"
+          delete-github-deployments: "false"
+          delete-container: "true"
+          container-org: rijksictgilde
+          container-names: wies wies-worker

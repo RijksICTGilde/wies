@@ -1,7 +1,10 @@
 name: PR Cleanup
 
+# pull_request_target, not pull_request: GitHub sends no pull_request event for
+# a PR with a merge conflict, so closing a stale branch would leave its deployment
+# behind. pr-scheduled-cleanup.yml catches anything this still misses.
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 
 env:
@@ -14,15 +17,14 @@ permissions: {}
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    # pull_request_target runs with secrets and a write token. Safe here because
+    # no step checks out or runs PR code; never add one. Fork PRs get no
+    # preview, so there is nothing to clean up for them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
-    # This is `pull_request` (not `pull_request_target`), so for a fork PR the
-    # GITHUB_TOKEN is read-only and these write scopes are inert — cleanup of a
-    # fork PR's resources silently no-ops. Do NOT switch to pull_request_target
-    # to "fix" that: it would hand this write token plus secrets to fork code.
     permissions:
       actions: write
       contents: read
-      deployments: write
       packages: write
       pull-requests: write
 
@@ -85,20 +87,17 @@ jobs:
 
       - name: Cleanup ZAD deployment and moving image tag
         continue-on-error: true
-        uses: RijksICTGilde/zad-actions/cleanup@4217ceaa5c347f3c6d16142b5ad8ab94110c4cdb # v4.4.0
+        uses: RijksICTGilde/zad-actions/cleanup@fca76d85e8b8ba6033f5f1c3a680e99b5ace6a83 # v4.5.0
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
           deployment-name: ${{ env.DEPLOYMENT_NAME }}
-          delete-github-env: true
-          delete-github-deployments: true
           delete-container: true
           containers: |
             [
               {"org": "rijksictgilde", "name": "wies", "tag": "${{ env.IMAGE_TAG }}"},
               {"org": "rijksictgilde", "name": "wies-worker", "tag": "${{ env.IMAGE_TAG }}"}
             ]
-          delete-pr-comment: true
 
       # Multi-arch note: deletes by tag only; arch-specific untagged manifests
       # would be left for the weekly snok sweep to catch.
