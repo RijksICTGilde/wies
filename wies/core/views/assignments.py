@@ -406,8 +406,8 @@ class AanvraagListView(PublicIdFacetsMixin, View):
         }
 
 
-# Importing makes users for everyone in the file and replaces every opdracht an
-# earlier upload made, so it takes a Business Manager who is Gebruikersbeheerder too.
+# Importing makes users for everyone in the file and updates or deletes every opdracht
+# an earlier upload made, so it takes a Business Manager who is Gebruikersbeheerder too.
 ASSIGNMENT_IMPORT_PERMISSIONS = [
     "core.add_assignment",
     "core.add_service",
@@ -433,8 +433,8 @@ def _import_error_csv(result) -> str:
 
 @permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
 def assignment_import_csv(request):
-    """Imports opdrachten from a CSV file, replacing the earlier import's; see
-    ``create_assignments_from_csv`` for the format."""
+    """Imports opdrachten from a CSV file, syncing the earlier import's by plaatsing-id;
+    see ``create_assignments_from_csv`` for the format."""
     if request.method == "GET":
         return render(request, "assignment_import.html")
     if request.method != "POST":

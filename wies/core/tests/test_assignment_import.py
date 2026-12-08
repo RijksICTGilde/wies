@@ -1,6 +1,6 @@
 """The opdracht CSV import: the format of ``opdracht_import_voorbeeld.csv``, a
-re-upload replacing the earlier import, users for everyone in the file, and a
-faulty opdracht skipped on its own with its rows offered as a download."""
+re-upload syncing the earlier import by plaatsing-id, users for everyone in the
+file, and a faulty opdracht skipped on its own with its rows offered as a download."""
 
 import csv
 from io import StringIO
@@ -16,6 +16,7 @@ from wies.core.models import (
     Assignment,
     AssignmentOrganizationUnit,
     Colleague,
+    Event,
     OrganizationUnit,
     Placement,
     Service,
@@ -62,20 +63,32 @@ DEFAULT_ROW = {
 }
 
 
+PLACEMENT_ID = "Plaatsing - id"
+
+
 def _csv(*rows, delimiter=","):
-    """A CSV in the import's format; each row is a dict of overrides on ``DEFAULT_ROW``."""
+    """A CSV in the import's format; each row is a dict of overrides on ``DEFAULT_ROW``.
+
+    A row without its own plaatsing-id gets ``P<position>``: unique in the file, and
+    the same on a re-upload of a file with the rows in the same places.
+    """
     out = StringIO()
     writer = csv.DictWriter(out, fieldnames=ASSIGNMENT_CSV_COLUMNS, delimiter=delimiter)
     writer.writeheader()
-    for row in rows:
-        writer.writerow(DEFAULT_ROW | row)
+    for position, row in enumerate(rows, start=1):
+        writer.writerow(DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row)
     return out.getvalue()
 
 
 def _later_row(**overrides):
     """A follow-up row of an opdracht: only the name and the consultant columns."""
-    blank = dict.fromkeys(ASSIGNMENT_CSV_COLUMNS, "")
+    blank = dict.fromkeys((column for column in ASSIGNMENT_CSV_COLUMNS if column != PLACEMENT_ID), "")
     return blank | {"Opdracht - naam": DEFAULT_ROW["Opdracht - naam"]} | overrides
+
+
+EMPTY_ROW = "," * (len(ASSIGNMENT_CSV_COLUMNS) - 1) + "\n"
+
+NO_CONSULTANT = {"Consultant - Voornaam": "", "Consultant - Achternaam": "", "Consultant - email": ""}
 
 
 class ImportTestCase(TestCase):
@@ -175,7 +188,7 @@ class FormatTest(ImportTestCase):
         assert result["errors"]
 
     def test_empty_rows_are_ignored(self):
-        content = _csv({}) + ",,,,,,,,,,,,,,,\n"
+        content = _csv({}) + EMPTY_ROW
 
         result = self.run_import(content)
 
@@ -187,17 +200,18 @@ class FormatTest(ImportTestCase):
         assert Colleague.objects.get(email="bea@rijksoverheid.nl").suborganization.name == "Rijks ICT Gilde"
         assert Colleague.objects.get(email="carl@rijksoverheid.nl").suborganization.name == "I-Interim Rijk"
 
-    def test_same_consultant_twice_in_one_role_is_placed_once(self):
+    def test_same_consultant_twice_in_one_role_under_two_ids_is_placed_twice(self):
+        """The plaatsing-id is the identity: two ids are two plaatsingen, whoever sits on them."""
         result = self.run_import(
             _csv({}, _later_row(**{k: DEFAULT_ROW[k] for k in ASSIGNMENT_CSV_COLUMNS if k.startswith("Consultant")}))
         )
 
         assert result["success"] is True, result["errors"]
-        assert Placement.objects.count() == 1
+        assert Placement.objects.count() == 2
+        assert set(Placement.objects.values_list("source_id", flat=True)) == {"P1", "P2"}
 
     def test_two_open_rows_with_the_same_role_are_two_requests(self):
-        no_consultant = {"Consultant - Voornaam": "", "Consultant - Achternaam": "", "Consultant - email": ""}
-        result = self.run_import(_csv(no_consultant, _later_row(**{"Consultant - Rol": "Developer"})))
+        result = self.run_import(_csv(NO_CONSULTANT, _later_row(**{"Consultant - Rol": "Developer"})))
 
         assert result["success"] is True, result["errors"]
         assert Service.objects.filter(placements__isnull=True).count() == 2
@@ -236,16 +250,135 @@ class OrganizationUrlTest(ImportTestCase):
         }
 
 
-class ReplaceTest(ImportTestCase):
-    def test_reupload_replaces_the_earlier_import(self):
+class SyncTest(ImportTestCase):
+    """A re-upload updates what the plaatsing-ids name, creates new ids and deletes ids that are gone."""
+
+    def snapshot(self):
+        return {
+            "assignments": set(Assignment.objects.values_list("public_id", flat=True)),
+            "services": set(Service.objects.values_list("public_id", flat=True)),
+            "placements": set(Placement.objects.values_list("public_id", flat=True)),
+        }
+
+    def test_unchanged_reupload_writes_nothing(self):
+        content = _csv({"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL}, _later_row(**NO_CONSULTANT))
+        self.run_import(content)
+        before = self.snapshot()
+        events = Event.objects.count()
+
+        result = self.run_import(content)
+
+        assert result["success"] is True, result["errors"]
+        assert self.snapshot() == before
+        assert Event.objects.count() == events
+        for key, count in result.items():
+            if key.endswith(("_created", "_updated", "_deleted")):
+                assert count == 0, key
+
+    def test_changed_opdracht_details_update_the_same_opdracht(self):
+        self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(
+            _csv(
+                {
+                    "Opdracht - beschrijving": "Nieuwe beschrijving",
+                    "Opdracht - einddatum": "30-06-2027",
+                    "Opdrachtgever 1 URL": AZ_URL,
+                    "Business manager - email": "bert@rijksoverheid.nl",
+                    "Business manager - voornaam": "Bert",
+                }
+            )
+        )
+
+        assert result["assignments_updated"] == 1
+        assert result["assignments_created"] == result["assignments_deleted"] == 0
+        assignment.refresh_from_db()
+        assert assignment.extra_info == "Nieuwe beschrijving"
+        assert assignment.end_date.isoformat() == "2027-06-30"
+        assert assignment.owner.email == "bert@rijksoverheid.nl"
+        assert list(assignment.organization_relations.values_list("organization", "role")) == [(self.az.id, "PRIMARY")]
+        changed = set(
+            Event.objects.filter(object_id=assignment.id, action="update").values_list("context__field_name", flat=True)
+        )
+        assert changed == {"extra_info", "end_date", "owner", "organizations"}
+
+    def test_renamed_opdracht_keeps_its_identity(self):
         self.run_import(_csv({"Opdracht - naam": "Oud"}))
+        before = self.snapshot()
 
         result = self.run_import(_csv({"Opdracht - naam": "Nieuw"}))
 
+        assert result["assignments_updated"] == 1
+        assert self.snapshot() == before
+        assert Assignment.objects.get().name == "Nieuw"
+
+    def test_changed_role_and_consultant_update_the_same_records(self):
+        self.run_import(_csv({}))
+        before = self.snapshot()
+
+        result = self.run_import(
+            _csv(
+                {
+                    "Consultant - Rol": "Architect",
+                    "Consultant - email": "dina@rijksoverheid.nl",
+                    "Consultant - Voornaam": "Dina",
+                }
+            )
+        )
+
+        assert result["placements_updated"] == 1
+        assert self.snapshot() == before
+        placement = Placement.objects.get()
+        assert placement.colleague.email == "dina@rijksoverheid.nl"
+        assert placement.service.skill.name == "Architect"
+
+    def test_new_id_is_created_and_missing_id_deleted(self):
+        self.run_import(_csv({PLACEMENT_ID: "A"}, {PLACEMENT_ID: "B"}))
+
+        result = self.run_import(_csv({PLACEMENT_ID: "A"}, {PLACEMENT_ID: "C"}))
+
+        assert result["placements_created"] == 1
+        assert result["placements_deleted"] == 1
+        assert set(Placement.objects.values_list("source_id", flat=True)) == {"A", "C"}
+        assert Assignment.objects.count() == 1
+
+    def test_opdracht_without_plaatsingen_in_the_file_is_deleted(self):
+        self.run_import(_csv({"Opdracht - naam": "Blijft"}, {"Opdracht - naam": "Weg"}))
+        gone = Assignment.objects.get(name="Weg")
+
+        result = self.run_import(_csv({"Opdracht - naam": "Blijft"}))
+
         assert result["assignments_deleted"] == 1
-        assert list(Assignment.objects.values_list("name", flat=True)) == ["Nieuw"]
-        assert Service.objects.count() == 1
-        assert Placement.objects.count() == 1
+        assert result["placements_deleted"] == 1
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Blijft"]
+        assert Event.objects.filter(object_id=gone.id, action="delete").exists()
+
+    def test_plaatsing_moves_to_another_opdracht(self):
+        self.run_import(_csv({"Opdracht - naam": "A", PLACEMENT_ID: "1"}, {"Opdracht - naam": "B", PLACEMENT_ID: "2"}))
+        placement = Placement.objects.get(source_id="2")
+
+        self.run_import(_csv({"Opdracht - naam": "A", PLACEMENT_ID: "1"}, {"Opdracht - naam": "A", PLACEMENT_ID: "2"}))
+
+        placement.refresh_from_db()
+        assert placement.service.assignment.name == "A"
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["A"]
+
+    def test_open_request_gets_a_consultant_and_back(self):
+        self.run_import(_csv(NO_CONSULTANT))
+        service = Service.objects.get()
+
+        result = self.run_import(_csv({}))
+
+        assert result["placements_updated"] == 1
+        assert Service.objects.get() == service
+        assert service.placements.get().colleague.email == "carl@rijksoverheid.nl"
+
+        result = self.run_import(_csv(NO_CONSULTANT))
+
+        assert result["open_services_updated"] == 1
+        assert Service.objects.get() == service
+        assert not Placement.objects.exists()
 
     def test_reupload_keeps_wies_opdrachten(self):
         Assignment.objects.create(name="Handmatig", source="wies")
@@ -422,7 +555,7 @@ class ErrorTest(ImportTestCase):
                 {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
                 {"Opdracht - naam": "Ook goed"},
             )
-            + ",,,,,,,,,,,,,,,\n"  # An empty row keeps its place too.
+            + EMPTY_ROW  # An empty row keeps its place too.
         )
 
         rows = result["annotated_rows"]
@@ -451,6 +584,27 @@ class ErrorTest(ImportTestCase):
         )
 
         assert not User.objects.filter(email="fout@rijksoverheid.nl").exists()
+
+    def test_missing_placement_id(self):
+        self.assert_skipped({PLACEMENT_ID: ""}, "plaatsing-id ontbreekt")
+
+    def test_missing_placement_id_on_an_open_request(self):
+        self.assert_skipped({PLACEMENT_ID: "", **NO_CONSULTANT}, "plaatsing-id ontbreekt")
+
+    def test_duplicate_placement_id_skips_both_opdrachten(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "A", PLACEMENT_ID: "dubbel"},
+                {"Opdracht - naam": "B", PLACEMENT_ID: "dubbel"},
+            )
+        )
+
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert result["errors"] == [
+            "Rij 3: plaatsing-id 'dubbel' staat ook op rij 4",
+            "Rij 4: plaatsing-id 'dubbel' staat ook op rij 3",
+        ]
 
     def test_faulty_opdracht_is_removed_on_reupload(self):
         self.run_import(_csv({"Opdracht - naam": "Fout"}))

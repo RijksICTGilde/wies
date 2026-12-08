@@ -118,7 +118,15 @@
         e-mailadres leeg, dan komt de rol als open aanvraag bij de opdracht te
         staan (zie <em>Cloud Migratie</em> in het voorbeeld).
       </li>
-      <li>Lege velden zijn toegestaan, behalve de opdrachtnaam.</li>
+      <li>
+        <strong>Elke rij heeft een eigen plaatsing-id.</strong> Aan dat id
+        herkent Wies de plaatsing bij de volgende upload, ook als de collega, de
+        rol of de opdrachtnaam verandert.
+      </li>
+      <li>
+        Lege velden zijn toegestaan, behalve de opdrachtnaam en, op rijen met
+        een rol of consultant, het plaatsing-id.
+      </li>
     </ul>
     <h2 id="kolommen">Kolommen</h2>
     <h3 id="opdracht">Opdracht</h3>
@@ -327,6 +335,15 @@
       </thead>
       <tbody>
         <tr>
+          <td><code>Plaatsing - id</code></td>
+          <td>
+            Het id van de plaatsing (of open aanvraag) uit OTYS. Verplicht op
+            elke rij met een rol of consultant, en uniek in het bestand.
+            Hergebruik nooit het id van een andere plaatsing: Wies zou die dan
+            overschrijven.
+          </td>
+        </tr>
+        <tr>
           <td><code>Consultant - Rol</code></td>
           <td>
             De rol op de opdracht, bijvoorbeeld
@@ -375,13 +392,16 @@
         werken als scheidingsteken.
       </li>
       <li>
-        <strong>Opnieuw uploaden vervangt de vorige import.</strong> Upload je
-        de CSV opnieuw, dan verwijdert Wies eerst alles wat met eerdere uploads
-        is aangemaakt en verwerkt daarna het nieuwe bestand. Upload daarom
-        altijd de volledige sheet, niet alleen de nieuwe of gewijzigde rijen.
-        Geïmporteerde opdrachten zijn in Wies zelf niet te bewerken: wijzigingen
-        doe je in de sheet, die je daarna opnieuw uploadt. Accounts die een
-        eerdere upload aanmaakte, blijven wel bestaan.
+        <strong>Opnieuw uploaden werkt de vorige import bij.</strong> Upload je
+        de CSV opnieuw, dan werkt Wies elke plaatsing bij waarvan het
+        plaatsing-id al bekend is (alleen als er iets veranderd is), maakt
+        nieuwe plaatsingen aan en verwijdert plaatsingen die niet meer in het
+        bestand staan. Een opdracht waarvan geen enkele plaatsing meer in het
+        bestand staat, verdwijnt ook. Upload daarom altijd de volledige sheet,
+        niet alleen de nieuwe of gewijzigde rijen. Geïmporteerde opdrachten zijn
+        in Wies zelf niet te bewerken: wijzigingen doe je in de sheet, die je
+        daarna opnieuw uploadt. Accounts die een eerdere upload aanmaakte,
+        blijven wel bestaan.
       </li>
       <li>
         <strong>Fouten slaan alleen die opdracht over.</strong> Bevat een rij

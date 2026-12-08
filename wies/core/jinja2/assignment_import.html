@@ -19,7 +19,7 @@
     {{ get_csrf_hidden_input(request) }}
     <nldd-rich-text>
     <p>
-      Upload een CSV-bestand met opdrachten en de collega's die erop zitten. Een upload vervangt alle opdrachten uit eerdere uploads: upload daarom altijd het volledige bestand.
+      Upload een CSV-bestand met opdrachten en de collega's die erop zitten. Wies werkt bij wat het al kent (herkend aan het plaatsing-id), voegt nieuwe plaatsingen toe en verwijdert wat niet meer in het bestand staat: upload daarom altijd het volledige bestand.
       <a href="{{ static('opdracht_import_toelichting.html') }}">Lees meer over het invullen van het bestand</a>.
     </p>
     <ul>
@@ -42,15 +42,11 @@
       {% endif %}
       <nldd-rich-text>
       <ul>
-        <li>
-          <strong>{{ result.assignments_created }}</strong> opdrachten geïmporteerd ({{ result.assignments_deleted }} uit de vorige import vervangen)
-        </li>
-        <li>
-          <strong>{{ result.placements_created }}</strong> plaatsingen
-        </li>
-        <li>
-          <strong>{{ result.open_services_created }}</strong> open aanvragen
-        </li>
+        {% for label, key in (("Opdrachten", "assignments"), ("Plaatsingen", "placements"), ("Open aanvragen", "open_services")) %}
+          <li>
+            {{ label }}: <strong>{{ result[key ~ "_created"] }}</strong> nieuw, <strong>{{ result[key ~ "_updated"] }}</strong> bijgewerkt, <strong>{{ result[key ~ "_deleted"] }}</strong> verwijderd
+          </li>
+        {% endfor %}
         <li>
           <strong>{{ result.users_created }}</strong> nieuwe gebruikers aangemaakt
         </li>

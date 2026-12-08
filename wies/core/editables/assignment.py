@@ -73,13 +73,18 @@ def owner_display_context(assignment, request) -> dict:
     return {"owner_url": owner_url, "owner_mailto": owner_mailto}
 
 
+def sort_organization_rows(rows):
+    """Primary first, then by name. In Python, not the database: the CSV import
+    compares its own rows against ``organizations_initial``, and the database
+    collation orders accents and case differently."""
+    return sorted(rows, key=lambda row: (row["role"] != "PRIMARY", row["organization"].name))
+
+
 def organizations_initial(assignment):
-    return [
+    return sort_organization_rows(
         {"organization": rel.organization, "role": rel.role}
-        for rel in assignment.organization_relations.select_related(
-            "organization__parent__parent__parent__parent"
-        ).order_by("-role", "organization__name")
-    ]
+        for rel in assignment.organization_relations.select_related("organization__parent__parent__parent__parent")
+    )
 
 
 def _save_organizations(assignment, value):

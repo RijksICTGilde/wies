@@ -1,6 +1,7 @@
 import csv
 import datetime as dt
 import logging
+from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from io import StringIO
@@ -11,6 +12,7 @@ from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
 
+from wies.core.editables.assignment import AssignmentEditables, sort_organization_rows
 from wies.core.editables.placement import PlacementEditables
 from wies.core.editables.service import ServiceEditables
 from wies.core.models import (
@@ -84,6 +86,7 @@ COL_CLIENT_2 = "Opdrachtgever 2 URL"
 COL_CLIENT_3 = "Opdrachtgever 3 URL"
 COL_START_DATE = "Opdracht - startdatum"
 COL_END_DATE = "Opdracht - einddatum"
+COL_PLACEMENT_ID = "Plaatsing - id"
 COL_SKILL = "Consultant - Rol"
 COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
 COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
@@ -102,6 +105,7 @@ ASSIGNMENT_CSV_COLUMNS = (
     COL_CLIENT_3,
     COL_START_DATE,
     COL_END_DATE,
+    COL_PLACEMENT_ID,
     COL_SKILL,
     COL_COLLEAGUE_FIRST_NAME,
     COL_COLLEAGUE_LAST_NAME,
@@ -113,7 +117,8 @@ ASSIGNMENT_CSV_COLUMNS = (
 ERROR_COLUMN = "Fout"
 
 # What the import writes: the OTYS source makes the opdrachten read-only in Wies
-# (``WIES_SOURCED``) and lets the next upload find and replace them. The OTYS API
+# (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
+# ``source_id`` of the service and its placement. The OTYS API
 # sync (``sync_all_otys_iir_records``) is not scheduled, so nothing else writes it.
 IMPORT_SOURCE = "otys_iir"
 
@@ -138,6 +143,7 @@ class _Row:
     clients: list[tuple[OrganizationUnit, str]] = field(default_factory=list)
     start_date: dt.date | None = None
     end_date: dt.date | None = None
+    placement_id: str = ""
     skill: str = ""
     colleague: _Person | None = None
 
@@ -181,6 +187,10 @@ class _RowValidator:
             value(COL_COLLEAGUE_EMAIL),
             value(COL_COLLEAGUE_SUBORGANIZATION),
         )
+        row.placement_id = value(COL_PLACEMENT_ID)
+        consultant_columns = (COL_COLLEAGUE_FIRST_NAME, COL_COLLEAGUE_LAST_NAME, COL_COLLEAGUE_EMAIL)
+        if not row.placement_id and (row.skill or any(value(column) for column in consultant_columns)):
+            row.errors.append("het plaatsing-id ontbreekt")
         return row
 
     @staticmethod
@@ -259,16 +269,20 @@ def _read_assignment_csv(csv_content: str):
 
 
 def create_assignments_from_csv(creator, csv_content: str, request=None):
-    """Replaces the imported opdrachten with the ones in the CSV.
+    """Brings the imported opdrachten in line with the CSV.
 
     The columns are ``ASSIGNMENT_CSV_COLUMNS``; ``static/opdracht_import_toelichting.html``
     explains them to the people filling the file in. Rows sharing an opdracht name
     form one opdracht, whose details come from its first row. A row with a role but
-    no consultant becomes an open request.
+    no consultant becomes an open request. Each row with a role or consultant carries
+    a plaatsing-id, unique in the file.
 
-    Every upload first deletes the opdrachten earlier uploads made (``IMPORT_SOURCE``)
-    and then imports the file. Users made for business managers and consultants
-    stay: they get no role, and an existing user is linked as is.
+    The plaatsing-id is what a re-upload recognises: a known one updates its record
+    (and only writes when something changed), a new one is created, and an imported
+    record whose id is no longer in the file is deleted — its opdracht too, once
+    nothing of it is left. An opdracht is found through its plaatsingen. Users made
+    for business managers and consultants stay: they get no role, and an existing
+    user is linked as is.
 
     The whole file is checked before anything is written. An opdracht with a faulty
     row is skipped as a whole, the others land. When anything was skipped, the
@@ -292,6 +306,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
             continue  # Spreadsheets save trailing empty rows; they mean nothing.
         row = validator.row(number, raw, value)
         groups.setdefault(value(COL_NAME), []).append(row)
+    _flag_duplicate_placement_ids(groups)
 
     errors = []
     reasons: dict[int, str] = {}  # row number → what the error column says
@@ -314,7 +329,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
 
     try:
         with transaction.atomic():
-            counts = _replace_imported_assignments(creator, valid_groups, request)
+            counts = _sync_imported_assignments(creator, valid_groups, request)
     except (DataError, IntegrityError, ValidationError, ValueError) as e:
         logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
         return {
@@ -336,30 +351,74 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     }
 
 
-def _replace_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> dict[str, int]:
-    """Deletes the earlier import's opdrachten and writes ``groups`` in their place."""
-    counts = {
-        "assignments_deleted": 0,
-        "assignments_created": 0,
-        "placements_created": 0,
-        "open_services_created": 0,
-        "users_created": 0,
-        "skills_created": 0,
-    }
+def _flag_duplicate_placement_ids(groups: dict[str, list[_Row]]) -> None:
+    """A plaatsing-id names one record, so one on two rows is an error on both."""
+    rows_by_id: dict[str, list[_Row]] = {}
+    for rows in groups.values():
+        for row in rows:
+            if row.placement_id:
+                rows_by_id.setdefault(row.placement_id, []).append(row)
+    for placement_id, rows in rows_by_id.items():
+        if len(rows) == 1:
+            continue
+        for row in rows:
+            others = ", ".join(str(other.number) for other in rows if other is not row)
+            row.errors.append(f"plaatsing-id '{placement_id}' staat ook op rij {others}")
 
-    for assignment in Assignment.objects.filter(source=IMPORT_SOURCE).only("id", "name"):
-        assignment_id, name = assignment.id, assignment.name
-        assignment.delete()
-        create_event(
-            object_type="Assignment",
-            action="delete",
-            source="user",
-            object_id=assignment_id,
-            user=creator,
-            request=request,
-            context={"assignment_name": name, "reason": "opdrachtimport"},
-        )
-        counts["assignments_deleted"] += 1
+
+def _claim_assignment(rows: list[_Row], services: dict[str, Service], claimed: set[int]) -> Assignment | None:
+    """The imported opdracht most of these rows' plaatsingen sit on, unless an earlier opdracht in the file took it."""
+    found: dict[int, Assignment] = {}
+    votes: Counter[int] = Counter()
+    for row in rows:
+        service = services.get(row.placement_id)
+        if service is not None and service.assignment_id not in claimed:
+            found[service.assignment_id] = service.assignment
+            votes[service.assignment_id] += 1
+    if not votes:
+        return None
+    return found[votes.most_common(1)[0][0]]
+
+
+def _organization_rows(rows: list[_Row]) -> list[dict]:
+    """The opdracht's clients as ``AssignmentEditables.organizations`` saves them; an org keeps its first role."""
+    seen = {}
+    for row in rows:
+        for organization, role in row.clients:
+            seen.setdefault(organization.id, {"organization": organization, "role": role})
+    return sort_organization_rows(seen.values())
+
+
+def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> dict[str, int]:
+    """Updates, creates and deletes the imported opdrachten so they match ``groups``.
+
+    Updates go through ``save_edit_specs``, like an edit in the UI: a field whose
+    value is unchanged is not written and leaves no event.
+    """
+    counts = dict.fromkeys(
+        (
+            "assignments_created",
+            "assignments_updated",
+            "assignments_deleted",
+            "placements_created",
+            "placements_updated",
+            "placements_deleted",
+            "open_services_created",
+            "open_services_updated",
+            "open_services_deleted",
+            "users_created",
+            "skills_created",
+        ),
+        0,
+    )
+
+    services = {
+        service.source_id: service
+        for service in Service.objects.filter(source=IMPORT_SOURCE)
+        .exclude(source_id="")
+        .select_related("assignment", "skill")
+        .prefetch_related("placements__colleague")
+    }
 
     colleagues: dict[str, Colleague] = {}
 
@@ -381,52 +440,133 @@ def _replace_imported_assignments(creator, groups: dict[str, list[_Row]], reques
             counts["skills_created"] += created
         return skills[name]
 
+    claimed: set[int] = set()
+    kept_services: set[int] = set()
     for name, rows in groups.items():
         first = rows[0]
-        assignment = Assignment.objects.create(
-            source=IMPORT_SOURCE,
-            name=name,
-            extra_info=first.description,
-            start_date=first.start_date,
-            end_date=first.end_date,
-            owner=colleague_for(first.owner) if first.owner else None,
-        )
-        counts["assignments_created"] += 1
-        create_event(
-            object_type="Assignment",
-            action="create",
-            source="user",
-            object_id=assignment.id,
-            user=creator,
-            request=request,
-            context={"assignment_name": assignment.name},
-        )
-        linked = set()
-        for row in rows:
-            for organization, role in row.clients:
-                if organization.id in linked:
-                    continue
-                linked.add(organization.id)
-                AssignmentOrganizationUnit.objects.create(assignment=assignment, organization=organization, role=role)
+        fields = {
+            "name": name,
+            "extra_info": first.description,
+            "start_date": first.start_date,
+            "end_date": first.end_date,
+            "owner": colleague_for(first.owner) if first.owner else None,
+            "organizations": _organization_rows(rows),
+        }
+        assignment = _claim_assignment(rows, services, claimed)
+        if assignment is None:
+            assignment = _create_imported_assignment(creator, fields, request)
+            counts["assignments_created"] += 1
+        else:
+            specs = [
+                (AssignmentEditables, spec, assignment)
+                for spec in (
+                    AssignmentEditables.name,
+                    AssignmentEditables.extra_info,
+                    AssignmentEditables.period,
+                    AssignmentEditables.owner,
+                    AssignmentEditables.organizations,
+                )
+            ]
+            counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
+        claimed.add(assignment.id)
 
-        placed = set()
         for row in rows:
             if not row.skill and row.colleague is None:
                 continue
             skill = skill_for(row.skill)
-            if row.colleague is None:
-                Service.objects.create(assignment=assignment, skill=skill, source=IMPORT_SOURCE)
-                counts["open_services_created"] += 1
-                continue
-            colleague = colleague_for(row.colleague)
-            if (colleague.id, row.skill) in placed:
-                continue
-            placed.add((colleague.id, row.skill))
-            service = Service.objects.create(assignment=assignment, skill=skill, source=IMPORT_SOURCE)
-            Placement.objects.create(colleague=colleague, service=service, source=IMPORT_SOURCE)
-            counts["placements_created"] += 1
+            colleague = colleague_for(row.colleague) if row.colleague else None
+            kind = "placements" if colleague else "open_services"
+            service = services.get(row.placement_id)
+            if service is None:
+                service = Service.objects.create(
+                    assignment=assignment, skill=skill, source=IMPORT_SOURCE, source_id=row.placement_id
+                )
+                if colleague:
+                    Placement.objects.create(
+                        colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=row.placement_id
+                    )
+                counts[f"{kind}_created"] += 1
+            elif _sync_service(creator, service, assignment, skill, colleague, request):
+                counts[f"{kind}_updated"] += 1
+            kept_services.add(service.id)
+
+    for service in Service.objects.filter(source=IMPORT_SOURCE).exclude(id__in=kept_services):
+        counts["placements_deleted" if service.placements.exists() else "open_services_deleted"] += 1
+        service.delete()
+
+    for assignment in Assignment.objects.filter(source=IMPORT_SOURCE).exclude(id__in=claimed).only("id", "name"):
+        assignment_id, name = assignment.id, assignment.name
+        assignment.delete()
+        create_event(
+            object_type="Assignment",
+            action="delete",
+            source="user",
+            object_id=assignment_id,
+            user=creator,
+            request=request,
+            context={"assignment_name": name, "reason": "opdrachtimport"},
+        )
+        counts["assignments_deleted"] += 1
 
     return counts
+
+
+def _create_imported_assignment(creator, fields: dict, request) -> Assignment:
+    assignment = Assignment.objects.create(
+        source=IMPORT_SOURCE,
+        name=fields["name"],
+        extra_info=fields["extra_info"],
+        start_date=fields["start_date"],
+        end_date=fields["end_date"],
+        owner=fields["owner"],
+    )
+    create_event(
+        object_type="Assignment",
+        action="create",
+        source="user",
+        object_id=assignment.id,
+        user=creator,
+        request=request,
+        context={"assignment_name": assignment.name},
+    )
+    for row in fields["organizations"]:
+        AssignmentOrganizationUnit.objects.create(
+            assignment=assignment, organization=row["organization"], role=row["role"]
+        )
+    return assignment
+
+
+def _sync_service(creator, service: Service, assignment: Assignment, skill, colleague, request) -> bool:
+    """Brings an imported service and its placement in line with its row; True when anything changed."""
+    changed = False
+    if service.assignment_id != assignment.id:
+        # Not an Editable: in the UI a service never changes opdracht, in the file a row can.
+        service.assignment = assignment
+        service.save(update_fields=["assignment"])
+        changed = True
+    changed |= save_edit_specs(
+        request, [(ServiceEditables, ServiceEditables.skill, service)], {"skill": skill}, user=creator
+    )
+    placement = next(iter(service.placements.all()), None)
+    if colleague is None:
+        if placement is not None:
+            placement.delete()
+            changed = True
+    elif placement is None:
+        Placement.objects.create(
+            colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=service.source_id
+        )
+        changed = True
+    else:
+        mirror = PlacementEditables.audit_mirror
+        with mirror(placement, creator, request) if mirror else nullcontext():
+            changed |= save_edit_specs(
+                request,
+                [(PlacementEditables, PlacementEditables.colleague, placement)],
+                {"colleague": colleague},
+                user=creator,
+            )
+    return changed
 
 
 def _colleague_with_user(creator, person: _Person, request) -> tuple[Colleague, bool]:
