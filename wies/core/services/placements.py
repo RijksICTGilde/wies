@@ -76,11 +76,11 @@ def filter_visible_placements(queryset, today):
 # ``static/opdracht_import_toelichting.html``). Headers match case-insensitively: the
 # example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
 COL_NAME = "Opdracht - naam"
-COL_DESCRIPTION = "Opdracht - beschrijving"
+COL_DESCRIPTION = "Opdracht - omschrijving"
 COL_OWNER_FIRST_NAME = "Business manager - voornaam"
 COL_OWNER_LAST_NAME = "Business manager - achternaam"
 COL_OWNER_EMAIL = "Business manager - email"
-COL_OWNER_SUBORGANIZATION = "Business manager - merk"
+COL_OWNER_SUBORGANIZATION = "Business manager - onderdeel"
 COL_CLIENT_1 = "Opdrachtgever 1 URL"
 COL_CLIENT_2 = "Opdrachtgever 2 URL"
 COL_CLIENT_3 = "Opdrachtgever 3 URL"
@@ -91,7 +91,7 @@ COL_SKILL = "Consultant - Rol"
 COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
 COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
 COL_COLLEAGUE_EMAIL = "Consultant - email"
-COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Merk"
+COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Onderdeel"
 
 ASSIGNMENT_CSV_COLUMNS = (
     COL_NAME,
@@ -257,7 +257,7 @@ class _RowValidator:
         if key not in self.suborganizations:
             self.suborganizations[key] = Suborganization.objects.filter(name__iexact=name).first()
         if self.suborganizations[key] is None:
-            row.errors.append(f"onbekend merk '{name}'")
+            row.errors.append(f"onbekend onderdeel '{name}'")
         return self.suborganizations[key]
 
     def _organization(self, row: _Row, url: str) -> OrganizationUnit | None:
@@ -383,7 +383,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         return {
             "success": False,
             "imported": False,
-            "errors": ["Er ging iets mis bij het verwerken van het bestand. Controleer de waarden in het CSV-bestand."],
+            "errors": ["Wies kon het bestand niet verwerken. Er is niets gewijzigd; de vorige import staat er nog."],
             "annotated_rows": [],
         }
 
@@ -639,7 +639,7 @@ def _sync_service(creator, service: Service, assignment: Assignment, skill, coll
 def _colleague_with_user(creator, person: _Person, request) -> tuple[Colleague, bool]:
     """The person's colleague, linked to a user; a new user when the address has none.
 
-    A new user gets no role. An existing one is left as it is: no role, name or merk
+    A new user gets no role. An existing one is left as it is: no role, name or onderdeel
     changes, only a colleague linked when it has none yet.
     """
     user = User.objects.filter(email__iexact=person.email).first()

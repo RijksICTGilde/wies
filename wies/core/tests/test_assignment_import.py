@@ -46,11 +46,11 @@ AIVD_URL = "https://organisaties.overheid.nl/9633/Algemene_Inlichtingen-_en_Veil
 
 DEFAULT_ROW = {
     "Opdracht - naam": "Wies",
-    "Opdracht - beschrijving": "Consultantportaal",
+    "Opdracht - omschrijving": "Consultantportaal",
     "Business manager - voornaam": "Bea",
     "Business manager - achternaam": "Manager",
     "Business manager - email": "bea@rijksoverheid.nl",
-    "Business manager - merk": "",
+    "Business manager - onderdeel": "",
     "Opdrachtgever 1 URL": "",
     "Opdrachtgever 2 URL": "",
     "Opdrachtgever 3 URL": "",
@@ -60,7 +60,7 @@ DEFAULT_ROW = {
     "Consultant - Voornaam": "Carl",
     "Consultant - Achternaam": "Consultant",
     "Consultant - email": "carl@rijksoverheid.nl",
-    "Consultant - Merk": "",
+    "Consultant - Onderdeel": "",
 }
 
 
@@ -174,12 +174,12 @@ class FormatTest(ImportTestCase):
         assert result["success"] is True, result["errors"]
 
     def test_missing_column_names_it(self):
-        content = _csv({}).replace("Consultant - Merk", "Iets anders")
+        content = _csv({}).replace("Consultant - Onderdeel", "Iets anders")
 
         result = self.run_import(content)
 
         assert result["imported"] is False
-        assert "Consultant - Merk" in result["errors"][0]
+        assert "Consultant - Onderdeel" in result["errors"][0]
         assert not Assignment.objects.exists()
 
     def test_unparseable_csv_is_a_graceful_error(self):
@@ -196,7 +196,9 @@ class FormatTest(ImportTestCase):
         assert result["success"] is True, result["errors"]
 
     def test_suborganization_lands_on_new_users_colleague(self):
-        self.run_import(_csv({"Business manager - merk": "rijks ict gilde", "Consultant - Merk": "I-Interim Rijk"}))
+        self.run_import(
+            _csv({"Business manager - onderdeel": "rijks ict gilde", "Consultant - Onderdeel": "I-Interim Rijk"})
+        )
 
         assert Colleague.objects.get(email="bea@rijksoverheid.nl").suborganization.name == "Rijks ICT Gilde"
         assert Colleague.objects.get(email="carl@rijksoverheid.nl").suborganization.name == "I-Interim Rijk"
@@ -283,7 +285,7 @@ class SyncTest(ImportTestCase):
         result = self.run_import(
             _csv(
                 {
-                    "Opdracht - beschrijving": "Nieuwe beschrijving",
+                    "Opdracht - omschrijving": "Nieuwe beschrijving",
                     "Opdracht - einddatum": "30-06-2027",
                     "Opdrachtgever 1 URL": AZ_URL,
                     "Business manager - email": "bert@rijksoverheid.nl",
@@ -438,7 +440,7 @@ class UserTest(ImportTestCase):
         colleague = Colleague.objects.create(user=existing, name="Karel Bestaand", email=existing.email, source="wies")
 
         result = self.run_import(
-            _csv({"Consultant - email": "CARL@rijksoverheid.nl", "Consultant - Merk": "Rijksconsultants"})
+            _csv({"Consultant - email": "CARL@rijksoverheid.nl", "Consultant - Onderdeel": "Rijksconsultants"})
         )
 
         assert result["users_created"] == 1  # Only the business manager is new.
@@ -541,7 +543,7 @@ class ErrorTest(ImportTestCase):
         self.assert_skipped({"Consultant - email": ""}, "e-mailadres van de consultant ontbreekt")
 
     def test_unknown_suborganization(self):
-        self.assert_skipped({"Consultant - Merk": "Onbekend Merk"}, "onbekend merk")
+        self.assert_skipped({"Consultant - Onderdeel": "Onbekend Onderdeel"}, "onbekend onderdeel")
 
     def test_role_too_long(self):
         self.assert_skipped({"Consultant - Rol": "x" * 31}, "langer dan 30")
@@ -684,7 +686,7 @@ class ErrorTest(ImportTestCase):
         result = self.run_import(
             _csv(
                 {"Opdracht - naam": "A", "Opdracht - startdatum": "nooit"},
-                {"Opdracht - naam": "B", "Consultant - Merk": "Onbekend"},
+                {"Opdracht - naam": "B", "Consultant - Onderdeel": "Onbekend"},
             )
         )
 
@@ -761,7 +763,7 @@ class ImportViewTest(ImportTestCase):
         assert "Import geslaagd" in response.content.decode()
 
     def test_not_utf8(self):
-        response = self.upload(_csv({"Opdracht - beschrijving": "café"}).encode("latin-1"))
+        response = self.upload(_csv({"Opdracht - omschrijving": "café"}).encode("latin-1"))
 
         assert "geen UTF-8" in response.content.decode()
 
