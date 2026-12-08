@@ -3,6 +3,7 @@ re-upload syncing the earlier import by plaatsing-id, users for everyone in the
 file, and a faulty opdracht skipped on its own with its rows offered as a download."""
 
 import csv
+import re
 from io import StringIO
 from pathlib import Path
 
@@ -724,6 +725,36 @@ class ImportViewTest(ImportTestCase):
         response = self.upload(b"niets", name="opdrachten.txt")
 
         assert "Ongeldig bestandstype" in response.content.decode()
+
+    def test_refused_file_is_an_error_on_the_field(self):
+        """The message is wired to the file field, so a screen reader reads it there too (WCAG 3.3.1)."""
+        content = self.upload(b"niets", name="opdrachten.txt").content.decode()
+
+        assert re.search(r'<nldd-file-field[^>]*\binvalid unmet="error-csv_file-1"', content)
+        assert re.search(r'<nldd-validation-item id="error-csv_file-1">\s*Ongeldig bestandstype', content)
+
+    def test_title_and_focus_name_the_outcome(self):
+        """After the POST the page looks the same; the title and the focused banner say what happened."""
+        failed = self.client.post(self.url, {}).content.decode()
+        assert re.search("<title>\\s*Import mislukt\\s+\u2013\\s+Opdrachten importeren", failed)
+        assert re.search(r'<nldd-banner variant="critical"[^>]*data-focus-on-load', failed)
+
+        succeeded = self.upload(_csv({}).encode()).content.decode()
+        assert re.search("<title>\\s*Import geslaagd\\s+\u2013", succeeded)
+        assert re.search(r'<nldd-banner variant="success"[^>]*data-focus-on-load', succeeded)
+        assert "invalid unmet" not in succeeded
+
+        partial = self.upload(_csv({}, {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"}).encode())
+        partial = partial.content.decode()
+        assert re.search("<title>\\s*Import gedeeltelijk geslaagd\\s+\u2013", partial)
+        assert partial.count("data-focus-on-load") == 1, "only the outcome, not the row errors below it"
+        assert "invalid unmet" not in partial, "row errors are no error of the file field"
+
+    def test_get_has_the_plain_title(self):
+        content = self.client.get(self.url).content.decode()
+
+        assert re.search(r"<title>\s*Opdrachten importeren", content)
+        assert "data-focus-on-load" not in content
 
     def test_annotated_file_download(self):
         response = self.upload(

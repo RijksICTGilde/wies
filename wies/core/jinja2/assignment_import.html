@@ -1,5 +1,10 @@
 {% extends "base.html" %}
+{# After a POST the page is the same one, so the title names the outcome: it is the
+   first thing a screen reader says on the new page. #}
 {% block title %}
+  {% if result %}
+    {{ "Import geslaagd" if result.success else ("Import gedeeltelijk geslaagd" if result.imported else "Import mislukt") }} –
+  {% endif %}
   Opdrachten importeren · Wies
 {% endblock title %}
 {% block sidebar_title %}
@@ -32,14 +37,26 @@
       </li>
     </ul>
     </nldd-rich-text>
+    {# Nothing imported means the file itself was refused (none, no .csv, too large,
+       not UTF-8, unreadable, columns missing): the error belongs to the field.
+       Wired by hand as wire_field_errors does, since this is no Django form. #}
+    {% set file_errors = result.errors if result and not result.imported else [] %}
     <nldd-form-field label="CSV-bestand">
-    <nldd-file-field name="csv_file" accept=".csv"></nldd-file-field>
+    <nldd-file-field name="csv_file" accept=".csv" {% if file_errors %}invalid unmet="{% for _ in file_errors %}error-csv_file-{{ loop.index }}{{ ' ' if not loop.last }}{% endfor %}"{% endif %}>
+    </nldd-file-field>
+    {% if file_errors %}
+      <nldd-validation-list>
+      {% for error in file_errors %}
+        <nldd-validation-item id="error-csv_file-{{ loop.index }}">{{ error }}</nldd-validation-item>
+      {% endfor %}
+      </nldd-validation-list>
+    {% endif %}
     </nldd-form-field>
     {% if result and result.imported %}
       {% if result.success %}
-        <nldd-banner variant="success" text="Import geslaagd" style="margin: 1rem 0;">
+        <nldd-banner variant="success" text="Import geslaagd" data-focus-on-load style="margin: 1rem 0;">
       {% else %}
-        <nldd-banner variant="warning" text="Import gedeeltelijk geslaagd" style="margin: 1rem 0;">
+        <nldd-banner variant="warning" text="Import gedeeltelijk geslaagd" data-focus-on-load style="margin: 1rem 0;">
       {% endif %}
       <nldd-rich-text>
       <ul>
@@ -59,7 +76,8 @@
       </nldd-banner>
     {% endif %}
     {% if result and result.errors %}
-      <nldd-banner variant="critical" text="{{ 'Niet geïmporteerd' if result.imported else 'Import mislukt' }}" style="margin: 1rem 0;">
+      {# live_region.js focuses the outcome after the load; on a partial import that is the banner above. #}
+      <nldd-banner variant="critical" text="{{ 'Niet geïmporteerd' if result.imported else 'Import mislukt' }}" {% if not result.imported %}data-focus-on-load{% endif %} style="margin: 1rem 0;">
       <nldd-rich-text>
       {% if result.annotated_rows %}
         <p>
