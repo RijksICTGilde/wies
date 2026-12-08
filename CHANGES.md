@@ -6,6 +6,8 @@ This files lists the changes during the lifetime of this project.
 
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
+- 894: rework the opdracht CSV import: new Dutch format, a re-upload replaces earlier imported (read-only) opdrachten, users without a role for everyone in the file, faulty opdrachten skipped with a downloadable error file, URLs with or without trailing slash, and the guide and lookup table downloadable on the import page
+- 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
 
 ## 2026-12-03
 
@@ -15,8 +17,6 @@ This files lists the changes during the lifetime of this project.
 - #868: Show the onderdeel on the person cards in "Wie zit waar?", on the rows in Bezetting and in the team list of an opdracht
 - 885: upgrade NLDD design system from 0.27.1 to 0.28.0 (#880)
 - 883: (internal) one `hx_redirect` helper in `views/_common.py` replaces twelve copies of the HX-Redirect response
-- 894: rework the opdracht CSV import: new Dutch format, a re-upload replaces earlier imported (read-only) opdrachten, users without a role for everyone in the file, faulty opdrachten skipped with a downloadable error file, URLs with or without trailing slash, and the guide and lookup table downloadable on the import page
-- 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
 - 882: a Gebruikersbeheerder can delete their own account without an error; they are logged out right away
 - 881: opening a beheer or business-management page while logged out now leads to the login instead of the "Geen toegang" page
 - 877: remove staging deployment from pipeline
