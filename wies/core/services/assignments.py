@@ -497,12 +497,15 @@ class PlacementCleanup:
     assignments_deleted: int = 0
 
 
-def remove_suborganization_placements(suborganization_names, *, apply: bool) -> PlacementCleanup:
+def remove_suborganization_placements(
+    suborganization_names, *, apply: bool, user=None, request=None
+) -> PlacementCleanup:
     """Removes the Wies placements of colleagues in these suborganizations.
 
     A Wies role left without anyone goes too, and so does a Wies opdracht left
     without roles; a role that was open before is an aanvraag and stays. Without
     ``apply`` everything runs and is rolled back, so the report is exact.
+    Without ``user`` (the management command) the events have source "system".
     An unknown suborganization name raises SuborganizationNotFoundError.
     """
     suborganizations = [get_suborganization_by_name(name) for name in suborganization_names]
@@ -518,13 +521,14 @@ def remove_suborganization_placements(suborganization_names, *, apply: bool) -> 
     cleanup = PlacementCleanup()
     with transaction.atomic():
         for assignment, removed in by_assignment.items():
-            cleanup.assignments.append(_remove_placements(assignment, removed, cleanup))
+            cleanup.assignments.append(_remove_placements(assignment, removed, cleanup, user, request))
         if not apply:
             transaction.set_rollback(True)
     return cleanup
 
 
-def _remove_placements(assignment, placements, cleanup: PlacementCleanup) -> ClearedAssignment:
+def _remove_placements(assignment, placements, cleanup: PlacementCleanup, user, request) -> ClearedAssignment:
+    source = "user" if user else "system"
     spec = AssignmentEditables.services
     before = spec.audit_state(assignment)
     snapshot = assignment_audit_snapshot(assignment)
@@ -546,10 +550,23 @@ def _remove_placements(assignment, placements, cleanup: PlacementCleanup) -> Cle
         assignment.delete()
         cleanup.assignments_deleted += 1
         create_event(
-            object_type="Assignment", action="delete", source="system", object_id=assignment_pk, context=snapshot
+            object_type="Assignment",
+            action="delete",
+            source=source,
+            object_id=assignment_pk,
+            user=user,
+            request=request,
+            context=snapshot,
         )
     else:
         emit_inline_edit_audit_event(
-            AssignmentEditables, spec, assignment, before, spec.audit_state(assignment), None, source="system"
+            AssignmentEditables,
+            spec,
+            assignment,
+            before,
+            spec.audit_state(assignment),
+            user,
+            request=request,
+            source=source,
         )
     return cleared

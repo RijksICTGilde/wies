@@ -1,0 +1,80 @@
+{# Review step before an irreversible delete, built like merge_duplicates_sheet.html:
+   data-auto-show lets dialog.js open it after the htmx swap. #}
+<nldd-sheet id="otys-placements-sheet" placement="bottom" data-auto-show data-keep-section-padding accessible-label="Plaatsingen verwijderen">
+{% if cleanup_error %}
+  <nldd-simple-section>
+  <nldd-inline-dialog variant="alert" text="Onderdeel ontbreekt" supporting-text="{{ cleanup_error }}">
+  <nldd-button slot="actions" appearance="primary" text="Sluit" data-dismiss-modal></nldd-button>
+  </nldd-inline-dialog>
+  </nldd-simple-section>
+{% elif not cleanup.assignments %}
+  <nldd-simple-section>
+  <nldd-inline-dialog variant="success" text="Geen plaatsingen gevonden" supporting-text="Er staan geen plaatsingen in Wies van collega's van {{ otys_suborganizations }}.">
+  <nldd-button slot="actions" appearance="primary" text="Sluit" data-dismiss-modal></nldd-button>
+  </nldd-inline-dialog>
+  </nldd-simple-section>
+{% else %}
+  <nldd-page sticky-header>
+  {# collapse-anchor points at the heading the bar stands in for, so a screen
+     reader does not announce the title twice. #}
+  <nldd-top-title-bar slot="header" collapse-anchor="otys-placements-heading" text="Plaatsingen verwijderen" dismiss-text="Annuleer"></nldd-top-title-bar>
+  <nldd-simple-section>
+  <nldd-title size="display-3">
+  <h2 id="otys-placements-heading">Plaatsingen verwijderen</h2>
+  </nldd-title>
+  <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+  <nldd-rich-text>
+  <p>
+    {{ cleanup.placements_deleted }} plaatsingen van collega's van
+    {{ otys_suborganizations }} worden verwijderd uit
+    {{ cleanup.assignments | length }} opdrachten.
+    {% if cleanup.services_deleted %}
+      Daardoor raken {{ cleanup.services_deleted }} rollen leeg; die verdwijnen ook.
+    {% endif %}
+    {% if cleanup.assignments_deleted %}
+      {{ cleanup.assignments_deleted }} opdrachten houden niemand over en worden verwijderd.
+    {% endif %}
+    De collega's zelf blijven staan. Loop het overzicht na en bevestig. Dit kan
+    niet ongedaan worden gemaakt.
+  </p>
+  </nldd-rich-text>
+  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% for cleared in cleanup.assignments %}
+    <nldd-box>
+    <nldd-container padding="16">
+    <nldd-title size="display-5">
+    <h3>{{ cleared.name }}</h3>
+    </nldd-title>
+    {% if cleared.deleted %}
+      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
+      <nldd-rich-text>
+      <p>Deze opdracht wordt verwijderd: er blijft niemand en geen aanvraag over.</p>
+      </nldd-rich-text>
+    {% endif %}
+    <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+    <nldd-list appearance="simple" accessible-label="Plaatsingen op {{ cleared.name }}">
+    {% for name in cleared.colleagues %}
+      <nldd-list-item>
+      {# decorative: the name sits next to it as text #}
+      <nldd-cell width="fit-content">
+      <nldd-avatar size="24" name="{{ name }}" decorative></nldd-avatar>
+      </nldd-cell>
+      <nldd-spacer-cell size="8"></nldd-spacer-cell>
+      <nldd-text-cell text="{{ name }}"></nldd-text-cell>
+      </nldd-list-item>
+    {% endfor %}
+    </nldd-list>
+    </nldd-container>
+    </nldd-box>
+    <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% endfor %}
+  {# Below the lists, not a sticky footer: you confirm only after reading. #}
+  <form novalidate method="post" action="{{ url('staff-database') }}">
+    {{ get_csrf_hidden_input(request) }}
+    <input type="hidden" name="action" value="otys_placements_apply" />
+    <nldd-button appearance="destructive" type="submit" text="Verwijder plaatsingen"></nldd-button>
+  </form>
+  </nldd-simple-section>
+  </nldd-page>
+{% endif %}
+</nldd-sheet>

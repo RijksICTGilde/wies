@@ -1,10 +1,16 @@
 from io import StringIO
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from wies.core.models import Assignment, Colleague, Event, Placement, Service, Skill, Suborganization
+from wies.core.services.assignments import OTYS_SUBORGANIZATIONS
+from wies.core.tests.role_helpers import STAFF_EMAIL, make_staff_user
+
+User = get_user_model()
 
 
 class RemoveSuborganizationPlacementsTest(TestCase):
@@ -108,3 +114,62 @@ class RemoveSuborganizationPlacementsTest(TestCase):
             call_command("remove_suborganization_placements", "--suborganization", "Rijks ICT Gild", "--apply")
 
         assert Placement.objects.count() == 1
+
+
+@override_settings(STAFF_EMAILS=[STAFF_EMAIL])
+class OtysPlacementsStaffActionTest(TestCase):
+    def setUp(self):
+        for name in OTYS_SUBORGANIZATIONS:
+            Suborganization.objects.create(name=name)
+        gilde = Suborganization.objects.get(name="Rijks ICT Gilde")
+        self.colleague = Colleague.objects.create(
+            name="Gerrit Gilde", email="gerrit@rijksoverheid.nl", source="wies", suborganization=gilde
+        )
+        self.assignment = Assignment.objects.create(name="Alleen gilde", source="wies")
+        service = Service.objects.create(assignment=self.assignment, source="wies")
+        Placement.objects.create(colleague=self.colleague, service=service, source="wies")
+        self.user = make_staff_user()
+        self.client.force_login(self.user)
+
+    def _post(self, action):
+        return self.client.post(reverse("staff-database"), {"action": action})
+
+    def test_preview_lists_what_goes_without_deleting(self):
+        response = self._post("otys_placements_preview")
+
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert "Gerrit Gilde" in content
+        assert "Deze opdracht wordt verwijderd" in content
+        assert 'value="otys_placements_apply"' in content
+        assert Placement.objects.exists()
+
+    def test_preview_without_placements_says_so(self):
+        Placement.objects.all().delete()
+
+        response = self._post("otys_placements_preview")
+
+        assert "Geen plaatsingen gevonden" in response.content.decode()
+
+    def test_preview_names_a_missing_suborganization(self):
+        Suborganization.objects.get(name="Rijksconsultants").delete()
+
+        response = self._post("otys_placements_preview")
+
+        assert "Onbekend onderdeel: &#39;Rijksconsultants&#39;" in response.content.decode()
+
+    def test_apply_deletes_and_logs_on_the_user(self):
+        response = self._post("otys_placements_apply")
+
+        assert response.status_code == 302
+        assert not Assignment.objects.filter(pk=self.assignment.pk).exists()
+        event = Event.objects.get(object_type="Assignment", action="delete")
+        assert event.source == "user"
+        assert event.user == self.user
+
+    def test_non_staff_cannot_apply(self):
+        self.client.force_login(User.objects.create_user(email="lezer@rijksoverheid.nl"))
+
+        self._post("otys_placements_apply")
+
+        assert Placement.objects.exists()

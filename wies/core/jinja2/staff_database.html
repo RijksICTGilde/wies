@@ -130,6 +130,33 @@
   <nldd-box>
   <nldd-container padding="16">
   <nldd-title size="display-5">
+  <h2>Plaatsingen verwijderen voor de OTYS-import</h2>
+  </nldd-title>
+  <nldd-spacer size="4" direction="vertical"></nldd-spacer>
+  <nldd-rich-text>
+  <p>
+    De plaatsingen van collega's van Rijks ICT Gilde, I-Interim Rijk,
+    Rijksconsultants en Rijks I-Traineeship komen straks uit OTYS. Verwijder
+    vóór de import de plaatsingen die in Wies zijn ingevoerd, anders staan ze
+    dubbel. Rollen en opdrachten die daardoor leeg raken, gaan ook weg. Je ziet
+    eerst wat er verdwijnt.
+  </p>
+  </nldd-rich-text>
+  <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+  <form novalidate
+        hx-post="{{ url('staff-database') }}"
+        hx-target="#merge-preview-mount"
+        hx-swap="innerHTML">
+    {{ get_csrf_hidden_input(request) }}
+    <input type="hidden" name="action" value="otys_placements_preview" />
+    <nldd-button appearance="secondary" type="submit" text="Controleer plaatsingen"></nldd-button>
+  </form>
+  </nldd-container>
+  </nldd-box>
+  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  <nldd-box>
+  <nldd-container padding="16">
+  <nldd-title size="display-5">
   <h2>Onboarding resetten</h2>
   </nldd-title>
   <nldd-spacer size="4" direction="vertical"></nldd-spacer>

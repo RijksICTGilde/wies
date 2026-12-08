@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
+from wies.core.errors import SuborganizationNotFoundError
 from wies.core.models import (
     Assignment,
     Colleague,
@@ -26,7 +27,12 @@ from wies.core.roles import (
     user_admin_required,
 )
 from wies.core.services import role_matrix as role_matrix_rules
-from wies.core.services.assignments import find_duplicate_groups, merge_group
+from wies.core.services.assignments import (
+    OTYS_SUBORGANIZATIONS,
+    find_duplicate_groups,
+    merge_group,
+    remove_suborganization_placements,
+)
 from wies.core.services.events import create_event
 from wies.core.services.tasks import create_task, get_latest_tasks, has_active_task
 from wies.rijksauth.services.usage import get_usage_stats
@@ -237,6 +243,31 @@ def staff_database(request):
                 for group in groups
             ]
             return render(request, "parts/merge_duplicates_sheet.html", context)
+
+        elif action == "otys_placements_preview":
+            try:
+                context["cleanup"] = remove_suborganization_placements(OTYS_SUBORGANIZATIONS, apply=False)
+            except SuborganizationNotFoundError as exc:
+                context["cleanup_error"] = str(exc)
+            *rest, last = OTYS_SUBORGANIZATIONS
+            context["otys_suborganizations"] = f"{', '.join(rest)} en {last}"
+            return render(request, "parts/otys_placements_sheet.html", context)
+
+        elif action == "otys_placements_apply":
+            # Like the merge: a cleanup meant for production, so not behind
+            # ENABLE_DESTRUCTIVE_STAFF_ACTIONS.
+            try:
+                cleanup = remove_suborganization_placements(
+                    OTYS_SUBORGANIZATIONS, apply=True, user=request.user, request=request
+                )
+            except SuborganizationNotFoundError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(
+                    request,
+                    f"{cleanup.placements_deleted} plaatsingen, {cleanup.services_deleted} rollen en "
+                    f"{cleanup.assignments_deleted} opdrachten verwijderd.",
+                )
 
         elif action == "merge_duplicates_apply":
             # Deliberately not behind ENABLE_DESTRUCTIVE_STAFF_ACTIONS:
