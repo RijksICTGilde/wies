@@ -21,7 +21,7 @@
         method="post"
         action="{{ url('assignment-import-csv') }}"
         enctype="multipart/form-data"
-        data-confirm="Wies werkt de eerder geïmporteerde opdrachten bij met dit bestand en verwijdert plaatsingen en opdrachten die er niet meer in staan. Doorgaan?">
+        data-confirm="Weet je zeker dat je dit bestand wilt importeren? Opdrachten en plaatsingen die niet in dit bestand staan, verwijdert Wies. Dat is niet terug te draaien.">
     {{ get_csrf_hidden_input(request) }}
     <nldd-rich-text>
     <p>
@@ -65,7 +65,9 @@
       {% if result.success %}
         <nldd-banner variant="success" text="Import geslaagd" data-focus-on-load style="margin: 1rem 0;">
       {% else %}
-        <nldd-banner variant="warning" text="Import gedeeltelijk geslaagd" data-focus-on-load style="margin: 1rem 0;">
+        {# This banner takes the focus, and the alert below is not read out after a page
+           load (live_region.js): the skipped rows have to be said here too. #}
+        <nldd-banner variant="warning" text="Import gedeeltelijk geslaagd" supporting-text="{{ errors_found }}; de opdrachten met een fout zijn overgeslagen." data-focus-on-load style="margin: 1rem 0;">
       {% endif %}
       <nldd-rich-text>
       <ul>
@@ -98,6 +100,11 @@
             Geen enkele opdracht kon worden geïmporteerd: {{ errors_found|lower }}. Er is niets gewijzigd.
           {% endif %}
           <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen (CSV)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
+        </p>
+      {% elif file_errors %}
+        {# The message itself sits at the field; repeated here, a screen reader reads it twice. #}
+        <p>
+          Er is niets gewijzigd; {{ "de melding staat" if file_errors|length == 1 else "de meldingen staan" }} bij het veld CSV-bestand.
         </p>
       {% else %}
         <ul>

@@ -775,7 +775,8 @@ class ImportViewTest(ImportTestCase):
         """An upload updates and deletes earlier imported records, so one click must not do it unasked (WCAG 3.3.4)."""
         content = self.client.get(self.url).content.decode()
 
-        assert 'data-confirm="Wies werkt de eerder geïmporteerde opdrachten bij' in content
+        assert 'data-confirm="Weet je zeker dat je dit bestand wilt importeren?' in content
+        assert "Dat is niet terug te draaien." in content
 
     def test_downloads_exist(self):
         static = Path(__file__).resolve().parents[1] / "static"
@@ -818,6 +819,9 @@ class ImportViewTest(ImportTestCase):
 
         assert re.search(r'<nldd-file-field[^>]*\binvalid unmet="error-csv_file-1"', content)
         assert re.search(r'<nldd-validation-item id="error-csv_file-1">\s*Ongeldig bestandstype', content)
+        # Only at the field: in the banner too, a screen reader would read it twice.
+        assert content.count("Ongeldig bestandstype") == 1
+        assert "Er is niets gewijzigd; de melding staat bij het veld CSV-bestand." in content
 
     def test_title_and_focus_name_the_outcome(self):
         """After the POST the page looks the same; the title and the focused banner say what happened."""
@@ -860,6 +864,12 @@ class ImportViewTest(ImportTestCase):
 
         self.row_errors_below_banners(content)
         assert "Er zijn 2 fouten gevonden; de opdrachten met een fout zijn overgeslagen." in content
+        # The focused banner names the skipped rows: the alert is not read out after a load (WCAG 3.3.1).
+        assert re.search(
+            r'<nldd-banner variant="warning"[^>]*supporting-text="Er zijn 2 fouten gevonden; '
+            r'de opdrachten met een fout zijn overgeslagen\."[^>]*data-focus-on-load',
+            content,
+        )
         assert "Download je bestand met de foutmeldingen (CSV)" in content
 
     def test_no_valid_opdracht_is_a_failed_import(self):
