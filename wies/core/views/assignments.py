@@ -1,8 +1,10 @@
 """Opdrachten: list, create, edit, delete, team members and CSV import."""
 
+import csv
 from collections import Counter
 from datetime import date
 from functools import cached_property
+from io import StringIO
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -404,57 +406,73 @@ class AanvraagListView(PublicIdFacetsMixin, View):
         }
 
 
-@permission_required(
-    [
-        "core.add_assignment",
-        "core.add_service",
-        "core.add_placement",
-        "core.add_colleague",
-    ],
-    raise_exception=True,
-)
+# Importing makes users for everyone in the file and updates or deletes every opdracht
+# an earlier upload made, so it takes a Business Manager who is Gebruikersbeheerder too.
+ASSIGNMENT_IMPORT_PERMISSIONS = [
+    "core.add_assignment",
+    "core.add_service",
+    "core.add_placement",
+    "core.add_colleague",
+    "rijksauth.add_user",
+]
+
+# The session key holding the last import's file with its errors, as CSV text, for the download.
+_IMPORT_ERRORS_SESSION_KEY = "assignment_import_errors"
+
+
+def _import_error_csv(result) -> str:
+    """The uploaded file back as CSV, in its own columns and delimiter, plus the error column."""
+    out = StringIO()
+    writer = csv.DictWriter(
+        out, fieldnames=result["annotated_fieldnames"], delimiter=result["delimiter"], extrasaction="ignore"
+    )
+    writer.writeheader()
+    writer.writerows(result["annotated_rows"])
+    return out.getvalue()
+
+
+@permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
 def assignment_import_csv(request):
-    """Imports assignments from a CSV file, with their services, placements,
-    colleagues and skills; see ``create_assignments_from_csv`` for the format."""
+    """Imports opdrachten from a CSV file, syncing the earlier import's by plaatsing-id;
+    see ``create_assignments_from_csv`` for the format."""
     if request.method == "GET":
         return render(request, "assignment_import.html")
-    if request.method == "POST":
-        if "csv_file" not in request.FILES:
-            return render(
-                request,
-                "assignment_import.html",
-                {"result": {"success": False, "errors": ["Geen bestand geüpload. Upload een CSV-bestand."]}},
-            )
+    if request.method != "POST":
+        return HttpResponse(status=405)
 
-        csv_file = request.FILES["csv_file"]
+    request.session.pop(_IMPORT_ERRORS_SESSION_KEY, None)
 
-        if not csv_file.name.endswith(".csv"):
-            return render(
-                request,
-                "assignment_import.html",
-                {"result": {"success": False, "errors": ["Ongeldig bestandstype. Upload een CSV-bestand."]}},
-            )
+    def failed(message):
+        return render(request, "assignment_import.html", {"result": {"success": False, "errors": [message]}})
 
-        if csv_too_large(csv_file):
-            return render(
-                request,
-                "assignment_import.html",
-                {"result": {"success": False, "errors": [CSV_TOO_LARGE_MSG]}},
-            )
+    if "csv_file" not in request.FILES:
+        return failed("Geen bestand geüpload. Upload een CSV-bestand.")
+    csv_file = request.FILES["csv_file"]
+    if not csv_file.name.lower().endswith(".csv"):
+        return failed("Ongeldig bestandstype. Upload een CSV-bestand.")
+    if csv_too_large(csv_file):
+        return failed(CSV_TOO_LARGE_MSG)
+    try:
+        csv_content = csv_file.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return failed("Het bestand is geen UTF-8. Sla het op als CSV (UTF-8) en probeer het opnieuw.")
 
-        try:
-            csv_content = csv_file.read().decode("utf-8-sig")
-        except UnicodeDecodeError:
-            return render(
-                request,
-                "assignment_import.html",
-                {"result": {"success": False, "errors": ["Invalid CSV file encoding. Please use UTF-8."]}},
-            )
+    result = create_assignments_from_csv(request.user, csv_content, request=request)
+    if result.get("annotated_rows"):
+        request.session[_IMPORT_ERRORS_SESSION_KEY] = _import_error_csv(result)
+    return render(request, "assignment_import.html", {"result": result})
 
-        result = create_assignments_from_csv(request.user, csv_content, request=request)
 
-        return render(request, "assignment_import.html", {"result": result})
-    return HttpResponse(status=405)
+@permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
+def assignment_import_errors(request):
+    """The file of the last import in this session, each skipped row saying why, as CSV."""
+    content = request.session.get(_IMPORT_ERRORS_SESSION_KEY)
+    if content is None:
+        raise Http404
+    # utf-8-sig: Excel only reads the accents right with the BOM.
+    response = HttpResponse(content.encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="opdracht_import_fouten.csv"'
+    return response
 
 
 def assignment_delete(request, public_id):

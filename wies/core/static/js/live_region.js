@@ -17,6 +17,9 @@ var REJECTED = "[invalid][unmet]";
 // later. That move adds it a second time, which the repeat window swallows.
 var NOTIFICATION = "nldd-notification[text]";
 var SHEET_REGION = "[data-wies-live]";
+// The outcome of a plain form POST, rendered on the page it posted to (the
+// opdracht import): it takes the focus itself, like a flash message's text does.
+var FOCUS_ON_LOAD = "[data-focus-on-load]";
 // Not the ones inside a role="alert": those are read out by that already.
 
 // A request settles once per swapped element, and a list can arrive both in
@@ -219,8 +222,18 @@ LiveRegion.prototype.watchNotifications = function () {
 };
 
 // A notification that came with the page, after a redirect: see LOAD_DELAY.
+// An outcome marked data-focus-on-load is focused itself instead: it is the
+// one thing on the page that changed, and a sighted keyboard user is put there too.
 LiveRegion.prototype.handleLoad = function () {
   var self = this;
+  var outcome = this.doc.querySelector(FOCUS_ON_LOAD);
+  if (outcome) {
+    this.setTimeout(function () {
+      outcome.setAttribute("tabindex", "-1");
+      if (typeof outcome.focus === "function") outcome.focus();
+    }, LOAD_DELAY);
+    return;
+  }
   var messages = notificationTexts(this.doc.querySelectorAll(NOTIFICATION));
   if (!messages.length) return;
   this.loadTexts = messages;

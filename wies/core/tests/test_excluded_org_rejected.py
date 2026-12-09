@@ -1,5 +1,6 @@
 """An excluded organization (intelligence service, or a unit underneath one)
-can not be set as opdrachtgever: the form field and the CSV import refuse it."""
+can not be set as opdrachtgever: the form field refuses it, and so does the CSV
+import (``test_assignment_import``)."""
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -13,29 +14,13 @@ from wies.core.models import (
     AssignmentOrganizationUnit,
     Colleague,
     OrganizationUnit,
-    Placement,
-    Service,
 )
-from wies.core.services.placements import create_assignments_from_csv
 from wies.core.tests.role_helpers import grant_business_manager
 
 User = get_user_model()
 
 AIVD_URL = "https://organisaties.overheid.nl/9633/Algemene_Inlichtingen-_en_Veiligheidsdienst"
 NORMAL_URL = "https://organisaties.overheid.nl/1/Ministerie_van_Test"
-
-CSV_HEADERS = (
-    "assignment_name,assignment_description,assignment_owner,assignment_owner_email,"
-    "client_1_url,client_2_url,assignment_start_date,assignment_end_date,service_skill,"
-    "placement_colleague_name,placement_colleague_email"
-)
-
-
-def _csv_row(name, client_1_url="", client_2_url=""):
-    return (
-        f"{name},Omschrijving,Owner Name,owner@rijksoverheid.nl,{client_1_url},{client_2_url},"
-        "01-01-2025,31-12-2025,Python,John Doe,john@rijksoverheid.nl"
-    )
 
 
 class ExcludedOrgTestCase(TestCase):
@@ -97,39 +82,3 @@ class InlineEditExcludedOrgTests(ExcludedOrgTestCase):
         self.assertContains(resp, "Onbekende organisatie geselecteerd.")
         linked = AssignmentOrganizationUnit.objects.filter(assignment=self.assignment)
         assert [rel.organization_id for rel in linked] == [self.normal.id]
-
-
-class CsvImportExcludedOrgTests(ExcludedOrgTestCase):
-    def test_excluded_primary_client_fails_the_import(self):
-        result = create_assignments_from_csv(None, CSV_HEADERS + "\n" + _csv_row("Geheim", client_1_url=AIVD_URL))
-
-        assert result["success"] is False
-        assert "Rij 2" in result["errors"][0]
-        assert not Assignment.objects.exists()
-        assert not Service.objects.exists()
-        assert not Placement.objects.exists()
-
-    def test_excluded_involved_client_fails_the_import(self):
-        result = create_assignments_from_csv(
-            None, CSV_HEADERS + "\n" + _csv_row("Geheim", client_1_url=NORMAL_URL, client_2_url=AIVD_URL)
-        )
-
-        assert result["success"] is False
-        assert not Assignment.objects.exists()
-
-    def test_excluded_row_rolls_back_the_rows_before_it(self):
-        content = "\n".join(
-            [CSV_HEADERS, _csv_row("Gewoon", client_1_url=NORMAL_URL), _csv_row("Geheim", client_1_url=AIVD_URL)]
-        )
-
-        result = create_assignments_from_csv(None, content)
-
-        assert result["success"] is False
-        assert "Rij 3" in result["errors"][0]
-        assert not Assignment.objects.exists()
-
-    def test_normal_client_still_imports(self):
-        result = create_assignments_from_csv(None, CSV_HEADERS + "\n" + _csv_row("Gewoon", client_1_url=NORMAL_URL))
-
-        assert result["success"] is True
-        assert result["organizations_linked"] == 1
