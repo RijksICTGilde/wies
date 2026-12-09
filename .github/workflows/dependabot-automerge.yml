@@ -1,5 +1,5 @@
 # Merges Dependabot PRs with only minor and patch updates once the tests on
-# the PR are green. Majors and NLDD upgrades are left for a human.
+# the PR are green. Majors, NLDD and linter upgrades are left for a human.
 #
 # The merge uses GITHUB_TOKEN, and a push made with GITHUB_TOKEN starts no push
 # workflows. So after the merge this job dispatches the workflows that a push
@@ -42,7 +42,8 @@ jobs:
     steps:
       # Dependabot lists every updated dependency with its update type in the
       # commit message. Merge only if each one is a minor or patch, none is
-      # NLDD, and Dependabot wrote the commit (nobody pushed on top of it).
+      # NLDD or a linter (see dependabot.yml), and Dependabot wrote the commit
+      # (nobody pushed on top of it).
       - name: Check the update
         id: check
         run: |
@@ -67,6 +68,8 @@ jobs:
             echo "Not only minor and patch updates; leaving it for a human."
           elif grep -qE '^- dependency-name: "?@nldd/design-system' <<< "$message"; then
             echo "NLDD upgrade; review it with nldd-design-upgrade first."
+          elif grep -qE '^- dependency-name: "?(ruff|djlint)"?$' <<< "$message"; then
+            echo "Linter upgrade; run it over the code and bump the pre-commit rev with it."
           else
             echo "merge=true" >> "$GITHUB_OUTPUT"
           fi

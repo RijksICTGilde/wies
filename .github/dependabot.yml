@@ -36,11 +36,17 @@ updates:
         update-types: ["minor", "patch"]
         # Floors (>=) come without an update type in the commit message, so
         # dependabot-automerge.yml would leave the whole group for a human.
-        exclude-patterns: ["psycopg*", "urllib3", "sqlparse"]
+        # Linters get their own PR and are never merged automatically: a new
+        # release can add rules or change formatting, Dependabot does not fix
+        # the code, and the tests do not run lint. Bump them together with the
+        # rev in .pre-commit-config.yaml.
+        exclude-patterns: ["psycopg*", "urllib3", "sqlparse", "ruff", "djlint"]
 
   # package.json and package-lock.json; the image build vendors the files from
-  # the lockfile. Daily: NLDD often releases several times a week. NLDD gets its
-  # own PR and is never merged automatically: an upgrade can break silently.
+  # the lockfile. Daily: NLDD often releases several times a week. NLDD is still
+  # 0.x and ships breaking changes in minor and even patch releases, so it gets
+  # its own PR and dependabot-automerge.yml never merges it; check it with the
+  # nldd-design-upgrade skill first.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
