@@ -1,5 +1,4 @@
 Bedrijfsnaam (OTYS),Relatie intern ID,URL organisaties.overheid.nl,Organisatie (pad),Koppeling
-A&M - Kerndepartement - Ministerie van Asiel en Migratie (A&M),1098161,https://organisaties.overheid.nl/29481986/Asiel_en_Migratie/,Asiel en Migratie,exact
 Algemene Rekenkamer,1093294,https://organisaties.overheid.nl/1/Algemene_Rekenkamer/,Algemene Rekenkamer,exact
 Autoriteit Persoonsgegevens,1093295,https://organisaties.overheid.nl/28212470/Autoriteit_Persoonsgegevens/,Autoriteit Persoonsgegevens,exact
 AZ / Bureau Strategie en Governance Overheid (SGO),1095245,https://organisaties.overheid.nl/123/Algemene_Zaken/,Algemene Zaken,alleen ministerie
@@ -118,17 +117,13 @@ BZK / Nationaal Coördinator Groningen,1093362,https://organisaties.overheid.nl/
 BZK / Programma DG Omgevingswet,1098177,https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties/,Binnenlandse Zaken en Koninkrijksrelaties,alleen ministerie
 BZK / Rijksdienst voor Identiteitsgegevens,1095250,https://organisaties.overheid.nl/96832/Rijksdienst_voor_Identiteitsgegevens/,Rijksdienst voor Identiteitsgegevens,exact
 BZK / Rijksdienst voor Identiteitsgegevens (RvIG),1093363,https://organisaties.overheid.nl/96832/Rijksdienst_voor_Identiteitsgegevens/,Rijksdienst voor Identiteitsgegevens,exact
-BZK / SG Cluster / BZK Flex,1098178,https://organisaties.overheid.nl/134844/BZK_Flex/,Binnenlandse Zaken en Koninkrijksrelaties > Secretaris-generaal Cluster > BZK Flex,exact
 BZK / SG Cluster / CIO en Informatievoorziening,1098179,https://organisaties.overheid.nl/134841/Secretaris-generaal_Cluster/,Binnenlandse Zaken en Koninkrijksrelaties > Secretaris-generaal Cluster,bovenliggend onderdeel
-BZK / SG Cluster / Directie Concernondersteuning (DCO),1098180,https://organisaties.overheid.nl/134843/directie_Concernondersteuning/,Binnenlandse Zaken en Koninkrijksrelaties > Secretaris-generaal Cluster > directie Concernondersteuning,exact
 BZK / SG Cluster / Financieel en Economische Zaken (FEZ),1098181,https://organisaties.overheid.nl/134841/Secretaris-generaal_Cluster/,Binnenlandse Zaken en Koninkrijksrelaties > Secretaris-generaal Cluster,bovenliggend onderdeel
 BZK / Stichting Administratie Indonesische Pensioenen,1093364,https://organisaties.overheid.nl/28212634/Stichting_Administratie_Indonesische_Pensioenen/,Stichting Administratie Indonesische Pensioenen,exact
-BZK / VRO / Kerndepartement Ministerie van Volkshuisvesting en Ruimtelijke Ordening (VRO),1098190,https://organisaties.overheid.nl/29481991/Volkshuisvesting_en_Ruimtelijke_Ordening/,Volkshuisvesting en Ruimtelijke Ordening,exact
 BZK/DGVBR/Personeel Bedrijfszorg,1097709,https://organisaties.overheid.nl/134863/Directoraat-generaal_Vastgoed_en_Bedrijfsvoering_Rijk_DGVBR/,Binnenlandse Zaken en Koninkrijksrelaties > Directoraat-generaal Vastgoed en Bedrijfsvoering Rijk (DGVBR),bovenliggend onderdeel
 BZK/DGVBR/UBR/HIS,1097710,https://organisaties.overheid.nl/134863/Directoraat-generaal_Vastgoed_en_Bedrijfsvoering_Rijk_DGVBR/,Binnenlandse Zaken en Koninkrijksrelaties > Directoraat-generaal Vastgoed en Bedrijfsvoering Rijk (DGVBR),bovenliggend onderdeel
 BZK/Mensen & Middelen,1097711,https://organisaties.overheid.nl/28751653/Cluster_Mensen_en_Middelen/,Binnenlandse Zaken en Koninkrijksrelaties > Cluster Mensen en Middelen,exact
 BZK/SG-Cluster,1097707,https://organisaties.overheid.nl/134841/Secretaris-generaal_Cluster/,Binnenlandse Zaken en Koninkrijksrelaties > Secretaris-generaal Cluster,exact
-BZK/UBR/Binnenwerk,1097712,https://organisaties.overheid.nl/28775874/Binnenwerk/,Uitvoeringsorganisatie Bedrijfsvoering Rijk > Binnenwerk,exact
 BZK/Woningcorporaties,1097745,https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties/,Binnenlandse Zaken en Koninkrijksrelaties,alleen ministerie
 BZK2,1097713,https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties/,Binnenlandse Zaken en Koninkrijksrelaties,exact
 CBR,1097714,https://organisaties.overheid.nl/28212290/Centraal_Bureau_Rijvaardigheidsbewijzen/,Centraal Bureau Rijvaardigheidsbewijzen,exact
@@ -176,13 +171,6 @@ EZK / DG Economie en Digitalisering / Algemene Economische Politiek,1093394,http
 EZK / DG Economie en Digitalisering / Digitale Economie,1093395,https://organisaties.overheid.nl/28963393/Beleidsdirectie_Digitale_economie/,Economische Zaken en Klimaat > Directoraat-Generaal Economie en Digitalisering > Beleidsdirectie Digitale economie,exact
 EZK / DG Economie en Digitalisering / Mededinging en Consumenten,1093396,https://organisaties.overheid.nl/28963387/Beleidsdirectie_Mededinging_en_Consumenten/,Economische Zaken en Klimaat > Directoraat-Generaal Economie en Digitalisering > Beleidsdirectie Mededinging en Consumenten,exact
 EZK / DG Economie en Digitalisering / Nationaal Groeifonds,1093397,https://organisaties.overheid.nl/28963390/Beleidsdirectie_Nationaal_Groeifonds/,Economische Zaken en Klimaat > Directoraat-Generaal Economie en Digitalisering > Beleidsdirectie Nationaal Groeifonds,exact
-EZK / DG Klimaat en Energie / Directie Energiemarkt,1093398,https://organisaties.overheid.nl/28963339/Beleidsdirectie_Energiemarkt/,Klimaat en Groene Groei > Directoraat-Generaal Klimaat en Energie > Beleidsdirectie Energiemarkt,exact
-EZK / DG Klimaat en Energie / Directie Klimaat,1093399,https://organisaties.overheid.nl/28963345/Beleidsdirectie_Klimaat/,Klimaat en Groene Groei > Directoraat-Generaal Klimaat en Energie > Beleidsdirectie Klimaat,exact
-EZK / DG Klimaat en Energie / Directie Strategie Energiesysteem,1093400,https://organisaties.overheid.nl/28963336/Beleidsdirectie_Strategie_Energiesysteem/,Klimaat en Groene Groei > Directoraat-Generaal Klimaat en Energie > Beleidsdirectie Strategie Energiesysteem,exact
-EZK / DG Klimaat en Energie / Programmadirectie Kernenergie,1093401,https://organisaties.overheid.nl/28963348/Programmadirectie_Kernenergie/,Klimaat en Groene Groei > Directoraat-Generaal Klimaat en Energie > Programmadirectie Kernenergie,exact
-EZK / DG Realisatie Groene Groei / Realisatie Energietransitie,1093402,https://organisaties.overheid.nl/28963342/Beleidsdirectie_Realisatie_Energietransitie/,Klimaat en Groene Groei > Directoraat-Generaal Realisatie Groene Groei > Beleidsdirectie Realisatie Energietransitie,exact
-EZK / DG Realisatie Groene Groei / Transitie Diepe Ondergrond,1093403,https://organisaties.overheid.nl/28963360/Beleidsdirectie_Transitie_Diepe_Ondergrond/,Klimaat en Groene Groei > Directoraat-Generaal Realisatie Groene Groei > Beleidsdirectie Transitie Diepe Ondergrond,exact
-EZK / DG Realisatie Groene Groei / Verduurzaming Industrie,1093404,https://organisaties.overheid.nl/30103530/Beleidsdirectie_Verduurzaming_Industrie/,Klimaat en Groene Groei > Directoraat-Generaal Realisatie Groene Groei > Beleidsdirectie Verduurzaming Industrie,exact
 EZK / Dienst ICT Uitvoering,1093405,https://organisaties.overheid.nl/28324953/Dienst_ICT_Uitvoering/,Dienst ICT Uitvoering,exact
 EZK / Directie Informatievoorziening,1093699,https://organisaties.overheid.nl/10621/Economische_Zaken_en_Klimaat/,Economische Zaken en Klimaat,alleen ministerie
 EZK / Kerndepartement / Bureau Bestuursraad,1093406,https://organisaties.overheid.nl/10621/Economische_Zaken_en_Klimaat/,Economische Zaken en Klimaat,alleen ministerie
@@ -201,10 +189,8 @@ EZK / Rijksinspectie Digitale Infrastructuur / Apparatuur,1093414,https://organi
 EZK / Rijksinspectie Digitale Infrastructuur / Directie Digitale Weerbaarheid,1093614,https://organisaties.overheid.nl/29910958/Digitale_Weerbaarheid/,Rijksinspectie Digitale Infrastructuur > Inspecteur-generaal > Digitale Weerbaarheid,exact
 EZK / Rijksinspectie Digitale Infrastructuur / Directie Infrastructuur,1093415,https://organisaties.overheid.nl/29910950/Infrastructuur/,Rijksinspectie Digitale Infrastructuur > Inspecteur-generaal > Infrastructuur,exact
 EZK / Rijksinspectie Digitale Infrastructuur / Directie Mens en Middelen,1093416,https://organisaties.overheid.nl/29910966/Mens_en_Middelen/,Rijksinspectie Digitale Infrastructuur > Inspecteur-generaal > Mens en Middelen,exact
-EZK / Secretaris Generaal / Ministerie Klimaat en Groene Groei / DG Groningen en Ondergrond,1093710,https://organisaties.overheid.nl/29481996/Klimaat_en_Groene_Groei/,Klimaat en Groene Groei,bovenliggend onderdeel
 EZK / Staatstoezicht op de Mijnen,1093417,https://organisaties.overheid.nl/28963273/Staatstoezicht_op_de_Mijnen/,Staatstoezicht op de Mijnen,exact
 EZK/ DG Bedrijfsleven en Innovatie,1097717,https://organisaties.overheid.nl/28963321/Directoraat-Generaal_Bedrijfsleven_en_Innovatie/,Economische Zaken en Klimaat > Directoraat-Generaal Bedrijfsleven en Innovatie,exact
-EZK/DG Klimaat en Energie,1097718,https://organisaties.overheid.nl/28963315/Directoraat-Generaal_Klimaat_en_Energie/,Klimaat en Groene Groei > Directoraat-Generaal Klimaat en Energie,exact
 EZK/NCG,1097719,https://organisaties.overheid.nl/28963280/Nationaal_Coördinator_Groningen/,Binnenlandse Zaken en Koninkrijksrelaties > Nationaal Coördinator Groningen,exact
 EZK/Nederlandse Emissieautoriteit,1097720,https://organisaties.overheid.nl/28251525/Nederlandse_Emissieautoriteit/,Nederlandse Emissieautoriteit,exact
 EZK/Overig,1097721,https://organisaties.overheid.nl/10621/Economische_Zaken_en_Klimaat/,Economische Zaken en Klimaat,alleen ministerie
@@ -229,7 +215,6 @@ FIN / Belastingdienst / Directie Midden- en Kleinbedrijf (MKB),1093615,https://o
 FIN / Belastingdienst / Directie Particulieren,1093423,https://organisaties.overheid.nl/98194/Particulieren/,Financiën > Directoraat-generaal Belastingdienst > Particulieren,exact
 FIN / Belastingdienst / FIOD,1093670,https://organisaties.overheid.nl/71106/FIOD/,Financiën > Directoraat-generaal Belastingdienst > FIOD,exact
 FIN / Belastingdienst / IM Belastingregio's,1098195,https://organisaties.overheid.nl/68888/Directoraat-generaal_Belastingdienst/,Financiën > Directoraat-generaal Belastingdienst,bovenliggend onderdeel
-FIN / Belastingdienst / IV en Databeheersing,1093424,https://organisaties.overheid.nl/71099/IV-_en_Databeheersing/,Financiën > Directoraat-generaal Belastingdienst > IV- en Databeheersing,exact
 FIN / Belastingdienst / Mens en Organisatie / Directie O en P,1093425,https://organisaties.overheid.nl/68888/Directoraat-generaal_Belastingdienst/,Financiën > Directoraat-generaal Belastingdienst,bovenliggend onderdeel
 FIN / Belastingdienst / Shared Service Organisatie CFD,1093426,https://organisaties.overheid.nl/68888/Directoraat-generaal_Belastingdienst/,Financiën > Directoraat-generaal Belastingdienst,bovenliggend onderdeel
 FIN / Belastingdienst / Shared Service Organisatie Financieel en Managementinformatie (SSO F&MI),1098193,https://organisaties.overheid.nl/29679125/Financieel_Managementinformatie/,Financiën > Directoraat-generaal Belastingdienst > Financieel & Managementinformatie,exact
@@ -445,7 +430,6 @@ JenV/NSOC,1097787,https://organisaties.overheid.nl/11906/Justitie_en_Veiligheid/
 Kabinet van de Koning (KvdK),1098186,https://organisaties.overheid.nl/686/Kabinet_van_de_Koning/,Kabinet van de Koning,exact
 Kadaster,1097762,https://organisaties.overheid.nl/28212603/Dienst_voor_het_kadaster_en_de_openbare_registers/,Dienst voor het kadaster en de openbare registers,exact
 Kamer van Koophandel,1097763,https://organisaties.overheid.nl/28212139/Kamer_van_Koophandel/,Kamer van Koophandel,exact
-KGG / Kerndepartement Ministerie van Klimaat en Groene Groei,1098155,https://organisaties.overheid.nl/29481996/Klimaat_en_Groene_Groei/,Klimaat en Groene Groei,exact
 Koninklijke Bibliotheek (ZBO),1093539,https://organisaties.overheid.nl/28212006/Koninklijke_Bibliotheek/,Koninklijke Bibliotheek,exact
 "LNV / DG Agro / Directie Europees, Internationaal en Agro economisch Beleid",1093540,https://organisaties.overheid.nl/28968546/Europees_Internationaal_en_Agro-economisch_Beleid/,"Landbouw, Visserij, Voedselzekerheid en Natuur > Directoraat-generaal Agro > Europees, Internationaal en Agro-economisch Beleid",exact
 LNV / DG Agro / Directie Plantaardige Agroketens en Voedselkwaliteit,1093541,https://organisaties.overheid.nl/28968540/Plantaardige_Agroketens_en_Voedselkwaliteit/,"Landbouw, Visserij, Voedselzekerheid en Natuur > Directoraat-generaal Agro > Plantaardige Agroketens en Voedselkwaliteit",exact
@@ -460,7 +444,6 @@ Luchtverkeersleiding Nederland,1093543,https://organisaties.overheid.nl/28212316
 LVVN/Overig,1097766,https://organisaties.overheid.nl/22387697/Landbouw_Visserij_Voedselzekerheid_en_Natuur/,"Landbouw, Visserij, Voedselzekerheid en Natuur",alleen ministerie
 MIn AZ Overig,1097767,https://organisaties.overheid.nl/123/Algemene_Zaken/,Algemene Zaken,alleen ministerie
 Ministerie van BZK,1098585,https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties/,Binnenlandse Zaken en Koninkrijksrelaties,exact
-Ministerie van Klimaat en Groene Groei,1097768,https://organisaties.overheid.nl/29481996/Klimaat_en_Groene_Groei/,Klimaat en Groene Groei,exact
 Nationale Ombudsman,1093544,https://organisaties.overheid.nl/1924/Nationale_ombudsman/,Nationale ombudsman,exact
 Nationale Politie (Odijk),1098147,https://organisaties.overheid.nl/22660975/Politie/,Politie,exact
 Nederlandse Voedsel en Warenautoriteit,1098587,https://organisaties.overheid.nl/28175219/Nederlandse_Voedsel-_en_Warenautoriteit/,Nederlandse Voedsel- en Warenautoriteit,exact
@@ -505,7 +488,6 @@ OCW / Stichting Kennisnet,1098211,https://organisaties.overheid.nl/30133743/Stic
 OCW/CIO Office,1097771,https://organisaties.overheid.nl/71852/Onderwijs_Cultuur_en_Wetenschap/,"Onderwijs, Cultuur en Wetenschap",alleen ministerie
 OCW/DG Cultuur en Media,1097772,https://organisaties.overheid.nl/71902/Directeur-Generaal_Cultuur_en_Media/,"Onderwijs, Cultuur en Wetenschap > Directeur-Generaal Cultuur en Media",exact
 "OCW/DG Onderwijs, Beroepsonderwijs, Wetenschap en Emancipatie",1097773,https://organisaties.overheid.nl/119159/Directeur-Generaal_Hoger_Onderwijs_Beroepsonderwijs_Wetenschap_en_Emancipatie/,"Onderwijs, Cultuur en Wetenschap > Directeur-Generaal Hoger Onderwijs, Beroepsonderwijs, Wetenschap en Emancipatie",exact
-OCW/Inspecties,1097774,https://organisaties.overheid.nl/71983/Inspecties/,"Onderwijs, Cultuur en Wetenschap > Inspecties",exact
 OCW/PSG,1097775,https://organisaties.overheid.nl/30158340/Plaatsvervangend_Secretaris-Generaal/,"Onderwijs, Cultuur en Wetenschap > Plaatsvervangend Secretaris-Generaal",exact
 OCW/Rijksdienst voor het Cultureel Erfgoed,1097769,https://organisaties.overheid.nl/71896/Rijksdienst_voor_het_Cultureel_Erfgoed/,"Onderwijs, Cultuur en Wetenschap > Diensten en Agentschappen > Rijksdienst voor het Cultureel Erfgoed",exact
 OCW/SG,1097776,https://organisaties.overheid.nl/115846/Secretaris-Generaal/,"Onderwijs, Cultuur en Wetenschap > Secretaris-Generaal",exact

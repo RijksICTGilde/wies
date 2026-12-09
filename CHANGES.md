@@ -8,7 +8,6 @@ This files lists the changes during the lifetime of this project.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
 - 894: rework the opdracht CSV import: new Dutch format as preparation for manual OTYS imports
 - 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
-- 894: saving an edit form leaves fields whose value did not change untouched
 - 894: fix running local tests no longer triggers mattermost messages
 
 ## 2026-12-03
