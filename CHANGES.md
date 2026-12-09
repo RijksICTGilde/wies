@@ -29,6 +29,7 @@ This files lists the changes during the lifetime of this project.
 - 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
 - 894: fix running local tests no longer triggers mattermost messages
 - 892: (internal) PR preview deployments are also removed when a PR with a merge conflict is closed, and a daily job removes any preview deployment and image whose PR is no longer open; previews no longer create a GitHub environment
+- 892: (internal) a daily job removes any PR preview deployment and image whose PR is no longer open, as a safety net for the cleanup on close; previews no longer create a GitHub environment
 
 ## 2026-12-03
 
