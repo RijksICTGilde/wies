@@ -53,8 +53,8 @@ De technische invulling van de maatregelen hierboven:
 - Inloggen via SSO-Rijk met OIDC; geen lokale wachtwoorden, geen groepsaccounts.
 - Dependabot bewaakt de Python-, npm- en GitHub Actions-dependencies
   ([`.github/dependabot.yml`](.github/dependabot.yml)). Minor- en patch-updates worden
-  automatisch gemerged zodra de tests groen zijn; major-updates en het NLDD-designsysteem
-  beoordeelt een ontwikkelaar eerst
+  automatisch gemerged zodra de tests groen zijn; major-updates, het NLDD-designsysteem en
+  de linters beoordeelt een ontwikkelaar eerst
   ([`.github/workflows/dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml)).
   Een nieuwe versie wacht eerst een week, zodat een gekaapte release meestal al is
   ingetrokken voordat hij in Wies komt.
