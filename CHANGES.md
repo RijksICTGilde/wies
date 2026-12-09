@@ -6,6 +6,7 @@ This files lists the changes during the lifetime of this project.
 
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
+- TBD: Applicatiebeheerders can add, search, rename, merge and delete assignment roles (opdrachtrollen) on Beheer > Opdrachtrollen; deleting a role in use asks for a replacement role; a rename or merge shows on the timeline of every affected opdracht; roles used on OTYS assignments are counted but cannot be changed there
 
 ## 2026-12-03
 
