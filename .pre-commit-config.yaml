@@ -45,11 +45,13 @@ repos:
   - repo: https://github.com/djlint/djLint
     rev: v1.49.10
     hooks:
-      # Het onderzoeksrapport is uitgezonderd: een gegenereerd, zelfstandig
-      # HTML-document, geen Jinja-template, en herformatteren levert alleen ruis op.
+      # Het onderzoeksrapport en de importtoelichting zijn uitgezonderd: zelfstandige
+      # HTML-documenten, geen Jinja-templates. Het rapport is gegenereerd en
+      # herformatteren levert alleen ruis op; de toelichting formatteert prettier al,
+      # en djLint draait dat terug (doctype, regelafbreking rond tags).
       - id: djlint-reformat-jinja
         types_or: [html]
-        exclude: ^wies/core/static/toegankelijkheid/
+        exclude: ^wies/core/static/(toegankelijkheid/|opdracht_import_toelichting\.html$)
       - id: djlint-jinja
         types_or: [html]
-        exclude: ^wies/core/static/toegankelijkheid/
+        exclude: ^wies/core/static/(toegankelijkheid/|opdracht_import_toelichting\.html$)

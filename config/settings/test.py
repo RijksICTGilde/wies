@@ -23,6 +23,16 @@ OIDC_DISCOVERY_URL = None
 # Tests rely on clear_data / load_base_data; keep them enabled by default.
 ENABLE_DESTRUCTIVE_STAFF_ACTIONS = True
 
+# EXTERNAL SERVICES
+# ----------------------------------------------------------------------------------------------------------------------
+# The container's .env carries the real tokens, and base.py reads them from the environment:
+# a test that simulates a failing mail then posted to the real ops channel. Tests that need
+# Mattermost or OTYS set fake values with override_settings.
+MATTERMOST_TOKEN = ""
+MATTERMOST_WIES_OPS_CHANNEL_URL = ""
+OTYS_API_KEY = ""
+OTYS_URL = ""
+
 # PASSWORDS
 # ----------------------------------------------------------------------------------------------------------------------
 # Use fast password hasher for tests
