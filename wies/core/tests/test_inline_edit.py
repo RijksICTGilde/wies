@@ -1773,21 +1773,15 @@ class ServiceDescriptionPermissionTest(TestCase):
         self.owner_user = User.objects.create_user(email="bm@rijksoverheid.nl", first_name="Bm", last_name="Boss")
         # Ownership only grants edit rights combined with the Business Manager role.
         grant_business_manager(self.owner_user)
-        self.owner = Colleague.objects.create(
-            user=self.owner_user, name="Bm Boss", email="bm@rijksoverheid.nl", source="wies"
-        )
+        self.owner = Colleague.objects.create(user=self.owner_user, name="Bm Boss", email="bm@rijksoverheid.nl")
 
         self.placed_user = grant_consultant(
             User.objects.create_user(email="placed@rijksoverheid.nl", first_name="P", last_name="Laced")
         )
-        self.placed = Colleague.objects.create(
-            user=self.placed_user, name="P Laced", email="placed@rijksoverheid.nl", source="wies"
-        )
+        self.placed = Colleague.objects.create(user=self.placed_user, name="P Laced", email="placed@rijksoverheid.nl")
 
         self.other_user = User.objects.create_user(email="other@rijksoverheid.nl", first_name="O", last_name="Ther")
-        self.other = Colleague.objects.create(
-            user=self.other_user, name="O Ther", email="other@rijksoverheid.nl", source="wies"
-        )
+        self.other = Colleague.objects.create(user=self.other_user, name="O Ther", email="other@rijksoverheid.nl")
 
         assignment = Assignment.objects.create(name="A", owner=self.owner, source="wies")
         skill = Skill.objects.create(name="Rol")

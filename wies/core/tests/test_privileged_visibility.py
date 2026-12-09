@@ -58,7 +58,7 @@ class _VisibilityFixture(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.assignment = Assignment.objects.create(name="Opdracht X", source="wies")
         service = Service.objects.create(assignment=self.assignment, description="s", skill=self.skill, source="wies")
@@ -176,7 +176,7 @@ class AssignmentAdminSeesTimelineEventTest(TestCase):
     def setUp(self):
         self.skill = Skill.objects.create(name="Python Developer")
         self.assignment = Assignment.objects.create(name="DTC4NL", source="wies")
-        self.hidden = Colleague.objects.create(name="Hidden Colleague", email="hidden@rijksoverheid.nl", source="wies")
+        self.hidden = Colleague.objects.create(name="Hidden Colleague", email="hidden@rijksoverheid.nl")
         service = Service.objects.create(assignment=self.assignment, description="s", skill=self.skill, source="wies")
         today = timezone.now().date()
         Placement.objects.create(

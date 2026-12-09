@@ -6,6 +6,7 @@ This files lists the changes during the lifetime of this project.
 
 - 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
 - 901: upgrade NLDD design system from 0.28.0 to 0.32.1
+- <PR#>: (migration) colleagues are matched by email alone, no more distinction on source
 
 ## 2026-12-03
 

@@ -277,7 +277,7 @@ Assignment 2,Test,Owner B,ownerb@minbzk.nl,,01-01-2025,31-12-2025,Java,Jane Smit
         rig_suborg = Suborganization.objects.create(name="Rijks ICT Gilde")
 
         colleague = Colleague.objects.create(
-            name="Existing Colleague", email="existing@rijksoverheid.nl", source="wies", suborganization=rig_suborg
+            name="Existing Colleague", email="existing@rijksoverheid.nl", suborganization=rig_suborg
         )
 
         # Import placement with existing colleague (suborganization only applies to new colleagues)
@@ -331,11 +331,11 @@ New Assignment,Description,,,,01-01-2025,31-12-2025,Django,Existing Colleague,ex
         iir_suborg = Suborganization.objects.get(name="I-Interim Rijk")
 
         # Verify both colleagues have the suborganization
-        jane = Colleague.objects.get(source_id="12345", source="otys_iir")
+        jane = Colleague.objects.get(email="jane@otys.com")
         assert jane.suborganization == iir_suborg
         assert jane.name == "Jane Doe"
 
-        john = Colleague.objects.get(source_id="67890", source="otys_iir")
+        john = Colleague.objects.get(email="john@otys.com")
         assert john.suborganization == iir_suborg
         assert john.name == "John van Smith"
 
@@ -346,8 +346,6 @@ New Assignment,Description,,,,01-01-2025,31-12-2025,Django,Existing Colleague,ex
 
         colleague = Colleague.objects.create(
             name="Existing OTYS User",
-            source_id="99999",
-            source="otys_iir",
             email="existing@otys.com",
             suborganization=iir_suborg,
         )
@@ -384,6 +382,45 @@ New Assignment,Description,,,,01-01-2025,31-12-2025,Django,Existing Colleague,ex
         colleague.refresh_from_db()
         assert colleague.suborganization == iir_suborg
         assert Suborganization.objects.filter(name="I-Interim Rijk").count() == 1
+
+    @patch("wies.core.services.sync.OTYSAPI")
+    def test_otys_sync_links_existing_colleague_by_email(self, mock_otys_api):
+        """Test: a candidate whose email matches an existing colleague is linked, not duplicated;
+        a candidate without an email is skipped"""
+        Suborganization.objects.create(name="I-Interim Rijk")
+        colleague = Colleague.objects.create(name="Wies Naam", email="Shared@rijksoverheid.nl")
+
+        mock_api_instance = Mock()
+        mock_otys_api.return_value.__enter__.return_value = mock_api_instance
+        mock_api_instance.get_candidate_list.return_value = {
+            "listOutput": [
+                {
+                    "uid": "111",
+                    "Person": {"firstName": "Otys", "lastName": "Naam", "emailPrimary": "shared@rijksoverheid.nl"},
+                },
+                {"uid": "222", "Person": {"firstName": "Zonder", "lastName": "Email", "emailPrimary": ""}},
+            ]
+        }
+        mock_api_instance.get_vacancy_list.return_value = {"listOutput": [{"uid": "v1", "title": "Opdracht - Rol"}]}
+        mock_api_instance.get_procedures_for_specific_vacancy.return_value = {
+            "listOutput": [{"uid": "p1", "candidateUid": "111"}, {"uid": "p2", "candidateUid": "222"}]
+        }
+
+        with (
+            patch("wies.core.services.sync.settings") as mock_settings,
+            patch("wies.core.services.sync.time.sleep"),
+        ):
+            mock_settings.OTYS_API_KEY = "test_key"
+            mock_settings.OTYS_URL = "https://test.otys.com"
+            result = sync_all_otys_iir_records()
+
+        assert Colleague.objects.count() == 1
+        colleague.refresh_from_db()
+        assert colleague.name == "Wies Naam"
+        assert colleague.suborganization is None
+        assert result["placements_synced"] == 1
+        placement = Placement.objects.get(source_id="p1", source="otys_iir")
+        assert placement.colleague == colleague
 
     @patch("wies.core.services.sync.OTYSAPI")
     def test_otys_sync_missing_seed_raises(self, mock_otys_api):

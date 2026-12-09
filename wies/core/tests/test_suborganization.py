@@ -26,16 +26,14 @@ class SuborganizationModelTest(TestCase):
     def test_colleague_has_single_suborganization(self):
         suborganization = Suborganization.objects.create(name="Rijksconsultants")
         colleague = Colleague.objects.create(
-            name="Kees", email="kees@rijksoverheid.nl", source="wies", suborganization=suborganization
+            name="Kees", email="kees@rijksoverheid.nl", suborganization=suborganization
         )
         assert colleague.suborganization == suborganization
         assert suborganization.colleagues.count() == 1
 
     def test_deleting_suborganization_nulls_colleague(self):
         suborganization = Suborganization.objects.create(name="RADIO")
-        colleague = Colleague.objects.create(
-            name="Ann", email="ann@rijksoverheid.nl", source="wies", suborganization=suborganization
-        )
+        colleague = Colleague.objects.create(name="Ann", email="ann@rijksoverheid.nl", suborganization=suborganization)
         suborganization.delete()
         colleague.refresh_from_db()
         assert colleague.suborganization is None
@@ -80,7 +78,6 @@ class SuborganizationInlineEditPermissionTest(TestCase):
             user=self.owner_user,
             name="Owner",
             email="owner@rijksoverheid.nl",
-            source="wies",
             suborganization=self.suborg_a,
         )
 
@@ -135,14 +132,10 @@ class SuborganizationPlacementFilterTest(TestCase):
         )
         self.service = Service.objects.create(assignment=self.assignment, skill=self.skill, source="wies")
 
-        self.c_rig = Colleague.objects.create(
-            name="Rig Person", email="rig@x.nl", source="wies", suborganization=self.suborg_rig
-        )
-        self.c_rc = Colleague.objects.create(
-            name="Rc Person", email="rc@x.nl", source="wies", suborganization=self.suborg_rc
-        )
+        self.c_rig = Colleague.objects.create(name="Rig Person", email="rig@x.nl", suborganization=self.suborg_rig)
+        self.c_rc = Colleague.objects.create(name="Rc Person", email="rc@x.nl", suborganization=self.suborg_rc)
         # A colleague with no suborganization, to prove the filter excludes NULLs.
-        self.c_none = Colleague.objects.create(name="No Merk", email="none@x.nl", source="wies")
+        self.c_none = Colleague.objects.create(name="No Merk", email="none@x.nl")
         Placement.objects.create(colleague=self.c_rig, service=self.service, source="wies")
         Placement.objects.create(colleague=self.c_rc, service=self.service, source="wies")
         Placement.objects.create(colleague=self.c_none, service=self.service, source="wies")
@@ -219,7 +212,6 @@ class SuborganizationUserFilterTest(TestCase):
             user=self.user_rig,
             name="Rigbertha Gildezel",
             email="rig@rijksoverheid.nl",
-            source="wies",
             suborganization=self.suborg_rig,
         )
         self.user_rc = User.objects.create_user(
@@ -229,7 +221,6 @@ class SuborganizationUserFilterTest(TestCase):
             user=self.user_rc,
             name="Consultina Rijkszwaan",
             email="rc@rijksoverheid.nl",
-            source="wies",
             suborganization=self.suborg_rc,
         )
 
@@ -376,9 +367,7 @@ class SuborganizationAdminTest(TestCase):
 
     def test_delete_with_usage_get_shows_warning_count(self):
         suborganization = Suborganization.objects.create(name="Inuse")
-        Colleague.objects.create(
-            name="Gebruiker", email="gebruiker@rijksoverheid.nl", source="wies", suborganization=suborganization
-        )
+        Colleague.objects.create(name="Gebruiker", email="gebruiker@rijksoverheid.nl", suborganization=suborganization)
         self.client.force_login(self.admin_user)
         response = self.client.get(reverse("suborganization-delete", args=[suborganization.public_id]))
         assert response.status_code == 200
@@ -388,7 +377,7 @@ class SuborganizationAdminTest(TestCase):
     def test_delete_nulls_colleague_via_view(self):
         suborganization = Suborganization.objects.create(name="Inuse")
         colleague = Colleague.objects.create(
-            name="Gebruiker", email="gebruiker@rijksoverheid.nl", source="wies", suborganization=suborganization
+            name="Gebruiker", email="gebruiker@rijksoverheid.nl", suborganization=suborganization
         )
         self.client.force_login(self.admin_user)
         response = self.client.post(reverse("suborganization-delete", args=[suborganization.public_id]))

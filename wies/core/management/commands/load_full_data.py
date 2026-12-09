@@ -912,8 +912,6 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
         colleague = Colleague.objects.create(
             name=name,
             email=email,
-            source=weighted_choice(rng, SOURCE_WEIGHTS),
-            source_id="",
         )
         colleague.skills.set(chosen_skills)
         colleagues.append(colleague)

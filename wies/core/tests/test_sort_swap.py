@@ -41,7 +41,6 @@ class SortSwapTests(TestCase):
         colleague = Colleague.objects.create(
             name=colleague_name,
             email=f"{colleague_name.lower()}@rijksoverheid.nl",
-            source="wies",
         )
         assignment = Assignment.objects.create(
             name=assignment_name,

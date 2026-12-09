@@ -32,12 +32,10 @@ class AssignmentPanelRowsTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.viewer = User.objects.create_user(email="v@rijksoverheid.nl")
-        Colleague.objects.create(user=self.viewer, name="Viewer", email="v@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(user=self.viewer, name="Viewer", email="v@rijksoverheid.nl")
         self.anke_user = User.objects.create_user(email="anke@rijksoverheid.nl")
-        self.anke = Colleague.objects.create(
-            user=self.anke_user, name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies"
-        )
-        self.bram = Colleague.objects.create(name="Bram Smit", email="bram@rijksoverheid.nl", source="wies")
+        self.anke = Colleague.objects.create(user=self.anke_user, name="Anke Jacobs", email="anke@rijksoverheid.nl")
+        self.bram = Colleague.objects.create(name="Bram Smit", email="bram@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="Zaaksysteem", source="wies")
         self.skill = Skill.objects.create(name="Dev")
         self._place(self.anke, start=-10, end=100)
@@ -64,11 +62,11 @@ class AssignmentPanelRowsTest(TestCase):
         """``?collega=`` names who you came in on; a name the opdracht does not
         know is no reason to withhold the panel."""
         assert "Zaaksysteem" in self._panel(collega="not-a-uuid")
-        outsider = Colleague.objects.create(name="Niet Geplaatst", email="n@rijksoverheid.nl", source="wies")
+        outsider = Colleague.objects.create(name="Niet Geplaatst", email="n@rijksoverheid.nl")
         assert "Niet Geplaatst" not in self._panel(collega=outsider.public_id)
 
     def test_a_hidden_row_stays_hidden_for_an_outsider_but_shows_for_a_bdm(self):
-        ended = Colleague.objects.create(name="Eva Eind", email="eva@rijksoverheid.nl", source="wies")
+        ended = Colleague.objects.create(name="Eva Eind", email="eva@rijksoverheid.nl")
         self._place(ended, start=-100, end=-10)
 
         assert "Eva Eind" not in self._panel(collega=ended.public_id)
@@ -308,9 +306,7 @@ class CvControlsTest(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(email="a@rijksoverheid.nl")
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Anke Jacobs", email="a@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Anke Jacobs", email="a@rijksoverheid.nl")
         assignment = Assignment.objects.create(name="Zaaksysteem", source="wies")
         skill = Skill.objects.create(name="Dev")
         service = Service.objects.create(
@@ -398,9 +394,7 @@ class OwnRolePencilTest(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(email="c@rijksoverheid.nl")
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Cons Ultant", email="c@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Cons Ultant", email="c@rijksoverheid.nl")
         self.skill = Skill.objects.create(name="Dev")
         self.client = Client()
         self.client.force_login(self.user)

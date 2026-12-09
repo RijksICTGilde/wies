@@ -70,9 +70,7 @@ class UserViewsTest(TestCase):
             first_name="John",
             last_name="Doe",
         )
-        self.colleague1 = Colleague.objects.create(
-            user=self.user1, name="John Doe", email="user1@rijksoverheid.nl", source="wies"
-        )
+        self.colleague1 = Colleague.objects.create(user=self.user1, name="John Doe", email="user1@rijksoverheid.nl")
         self.colleague1.labels.add(self.label_a)
 
         self.user2 = User.objects.create_user(
@@ -80,9 +78,7 @@ class UserViewsTest(TestCase):
             first_name="Jane",
             last_name="Smith",
         )
-        self.colleague2 = Colleague.objects.create(
-            user=self.user2, name="Jane Smith", email="user2@rijksoverheid.nl", source="wies"
-        )
+        self.colleague2 = Colleague.objects.create(user=self.user2, name="Jane Smith", email="user2@rijksoverheid.nl")
         self.colleague2.labels.add(self.label_b)
 
     def test_user_admin_requires_login(self):

@@ -51,11 +51,11 @@ class MemberSheetHiddenRowTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         today = timezone.now().date()
 
-        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl", source="wies")
+        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner, source="wies")
 
-        active = Colleague.objects.create(name="Active Member", email="active@rijksoverheid.nl", source="wies")
-        hidden = Colleague.objects.create(name="Hidden Member", email="hidden@rijksoverheid.nl", source="wies")
+        active = Colleague.objects.create(name="Active Member", email="active@rijksoverheid.nl")
+        hidden = Colleague.objects.create(name="Hidden Member", email="hidden@rijksoverheid.nl")
         self.active_placement = _place(
             self.assignment, self.skill, active, start=today - timedelta(days=10), end=today + timedelta(days=10)
         )
@@ -66,7 +66,7 @@ class MemberSheetHiddenRowTest(TestCase):
         # An edit-but-not-see user: UPDATE via a stand-in rule, no visibility
         # (not placed, not a Business Manager).
         self.editor_user = User.objects.create_user(email="editor@rijksoverheid.nl")
-        Colleague.objects.create(name="Editor", email="editor@rijksoverheid.nl", source="wies", user=self.editor_user)
+        Colleague.objects.create(name="Editor", email="editor@rijksoverheid.nl", user=self.editor_user)
         update_assignment = registered_rules()[(Verb.UPDATE, Assignment, None)]
         patcher = mock.patch.dict(
             _RULES,
@@ -227,7 +227,7 @@ class TeamEventPrivacyNoteTest(TestCase):
         self.today = timezone.now().date()
         self.assignment = Assignment.objects.create(name="Opdracht X", source="wies")
 
-        self.active = Colleague.objects.create(name="Active Member", email="active@rijksoverheid.nl", source="wies")
+        self.active = Colleague.objects.create(name="Active Member", email="active@rijksoverheid.nl")
         _place(
             self.assignment,
             self.skill,
@@ -236,7 +236,7 @@ class TeamEventPrivacyNoteTest(TestCase):
             end=self.today + timedelta(days=10),
         )
         # Named by an event, but no longer placed on the assignment.
-        self.ghost = Colleague.objects.create(name="Ghost", email="ghost@rijksoverheid.nl", source="wies")
+        self.ghost = Colleague.objects.create(name="Ghost", email="ghost@rijksoverheid.nl")
 
     def _request(self, user):
         request = RequestFactory().get(reverse("home"))
@@ -253,7 +253,7 @@ class TeamEventPrivacyNoteTest(TestCase):
         # current row carries a note — the chip must survive on the event's own
         # colleagues instead of vanishing.
         business_manager_user = User.objects.create_user(email="bdm@rijksoverheid.nl")
-        Colleague.objects.create(name="Bm", email="bdm@rijksoverheid.nl", source="wies", user=business_manager_user)
+        Colleague.objects.create(name="Bm", email="bdm@rijksoverheid.nl", user=business_manager_user)
         grant_business_manager(business_manager_user)
 
         note = _team_event_privacy_note(
@@ -267,7 +267,7 @@ class TeamEventPrivacyNoteTest(TestCase):
         # different hidden colleague must not borrow that "jou" wording.
         business_manager_user = User.objects.create_user(email="business_manager@rijksoverheid.nl")
         business_manager_colleague = Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=business_manager_user
+            name="Bm", email="business_manager@rijksoverheid.nl", user=business_manager_user
         )
         grant_business_manager(business_manager_user)
         _place(
@@ -286,9 +286,7 @@ class TeamEventPrivacyNoteTest(TestCase):
 
     def test_own_event_keeps_the_own_note_for_the_placed_colleague(self):
         placed_user = User.objects.create_user(email="placed@rijksoverheid.nl")
-        placed = Colleague.objects.create(
-            name="Placed", email="placed@rijksoverheid.nl", source="wies", user=placed_user
-        )
+        placed = Colleague.objects.create(name="Placed", email="placed@rijksoverheid.nl", user=placed_user)
         _place(
             self.assignment,
             self.skill,
@@ -303,9 +301,7 @@ class TeamEventPrivacyNoteTest(TestCase):
 
     def test_publicly_visible_names_get_no_note(self):
         business_manager_user = User.objects.create_user(email="business_manager@rijksoverheid.nl")
-        Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=business_manager_user
-        )
+        Colleague.objects.create(name="Bm", email="business_manager@rijksoverheid.nl", user=business_manager_user)
         grant_business_manager(business_manager_user)
 
         note = _team_event_privacy_note(

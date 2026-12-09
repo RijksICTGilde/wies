@@ -131,7 +131,6 @@ class CreateUserColleagueLinkTest(TestCase):
         colleague = Colleague.objects.get(email="test@rijksoverheid.nl")
         assert colleague.user == user
         assert colleague.name == "Test User"
-        assert colleague.source == "wies"
 
     def test_delete_user_and_readd_relinks_colleague(self):
         """Test that deleting a user and re-adding with the same email relinks the existing colleague"""
@@ -186,11 +185,9 @@ class CreateUserColleagueLinkTest(TestCase):
         colleague = Colleague.objects.get(user=user)
         assert colleague.email == "new@rijksoverheid.nl"
 
-    def test_create_user_does_not_reuse_otys_colleague(self):
-        """An OTYS-synced colleague is left untouched; a new wies colleague is created."""
-        otys_colleague = Colleague.objects.create(
-            name="OTYS Name", email="shared@rijksoverheid.nl", source="otys_iir", source_id="42"
-        )
+    def test_create_user_links_existing_colleague_from_import(self):
+        """A colleague created by an import is linked by email; no second colleague is created."""
+        imported = Colleague.objects.create(name="Import Name", email="shared@rijksoverheid.nl")
 
         user = create_user(
             None,
@@ -199,18 +196,14 @@ class CreateUserColleagueLinkTest(TestCase):
             email="shared@rijksoverheid.nl",
         )
 
-        otys_colleague.refresh_from_db()
-        assert otys_colleague.user is None
-        assert otys_colleague.source == "otys_iir"
-
-        wies_colleague = Colleague.objects.get(user=user)
-        assert wies_colleague.id != otys_colleague.id
-        assert wies_colleague.source == "wies"
-        assert Colleague.objects.filter(email__iexact="shared@rijksoverheid.nl").count() == 2
+        imported.refresh_from_db()
+        assert imported.user == user
+        assert imported.name == "Csv User"
+        assert Colleague.objects.filter(email__iexact="shared@rijksoverheid.nl").count() == 1
 
     def test_create_user_reuses_colleague_with_different_email_casing(self):
         """An existing colleague matched case-insensitively is reused, not duplicated."""
-        existing = Colleague.objects.create(name="Existing", email="John.Doe@rijksoverheid.nl", source="wies")
+        existing = Colleague.objects.create(name="Existing", email="John.Doe@rijksoverheid.nl")
 
         user = create_user(
             None,

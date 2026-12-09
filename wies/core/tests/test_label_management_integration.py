@@ -99,12 +99,10 @@ class LabelManagementIntegrationTest(TestCase):
 
         # One colleague linked to a user, one standalone.
         user = User.objects.create_user(email="user@rijksoverheid.nl", first_name="Test", last_name="User")
-        user_colleague = Colleague.objects.create(
-            user=user, name="Test User", email="user@rijksoverheid.nl", source="wies"
-        )
+        user_colleague = Colleague.objects.create(user=user, name="Test User", email="user@rijksoverheid.nl")
         user_colleague.labels.add(label)
 
-        colleague = Colleague.objects.create(name="Test Colleague", email="colleague@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="Test Colleague", email="colleague@rijksoverheid.nl")
         colleague.labels.add(label)
 
         response = self.client.post(
@@ -146,7 +144,7 @@ class LabelManagementIntegrationTest(TestCase):
         label = Label.objects.create(name="Python", category=category)
 
         user = User.objects.create_user(email="user1@rijksoverheid.nl", first_name="User", last_name="One")
-        colleague = Colleague.objects.create(user=user, name="User One", email="user1@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(user=user, name="User One", email="user1@rijksoverheid.nl")
         colleague.labels.add(label)
 
         response = self.client.post(

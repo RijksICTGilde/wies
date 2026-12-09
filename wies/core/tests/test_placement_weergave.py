@@ -52,7 +52,6 @@ def _make_colleague(name):
     return Colleague.objects.create(
         name=name,
         email=f"{name.replace(' ', '.').lower()}@rijksoverheid.nl",
-        source="wies",
     )
 
 

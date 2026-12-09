@@ -108,9 +108,7 @@ class OnboardingLabelSaveTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="lbl@rijksoverheid.nl", first_name="Lena")
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Lena Label", email="lbl@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Lena Label", email="lbl@rijksoverheid.nl")
         self.category = LabelCategory.objects.create(name="Merk")
         self.label = Label.objects.create(name="Gateway review", category=self.category)
         self.category2 = LabelCategory.objects.create(name="Expertise")
@@ -189,15 +187,11 @@ class OnboardingAssignmentStepTest(TestCase):
         self.client = Client()
         # BM/owner (the contact person when a field is read-only).
         self.bm_user = User.objects.create_user(email="bm@rijksoverheid.nl", first_name="Bea", last_name="Manager")
-        self.bm = Colleague.objects.create(
-            user=self.bm_user, name="Bea Manager", email="bm@rijksoverheid.nl", source="wies"
-        )
+        self.bm = Colleague.objects.create(user=self.bm_user, name="Bea Manager", email="bm@rijksoverheid.nl")
         # The placed user going through onboarding. The Consultant role is what
         # opens the edit screen on the opdracht's fields.
         self.user = grant_consultant(User.objects.create_user(email="con@rijksoverheid.nl", first_name="Cas"))
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Cas Consultant", email="con@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Cas Consultant", email="con@rijksoverheid.nl")
         self.skill = Skill.objects.create(name="Rol")
 
     def _place_on(self, name="Mijn opdracht", *, source="wies", description="Dienst"):

@@ -37,7 +37,7 @@ def make_other_business_manager_user(email="business_manager-ander@rijksoverheid
     from wies.rijksauth.models import User  # noqa: PLC0415 (import not at top level), see make_business_manager_user
 
     user = User.objects.create_user(email=email)
-    Colleague.objects.create(name=name, email=email, source="wies", user=user)
+    Colleague.objects.create(name=name, email=email, user=user)
     return grant_business_manager(user)
 
 
@@ -48,7 +48,7 @@ def make_business_manager_user(email="business_manager@rijksoverheid.nl", name="
     from wies.rijksauth.models import User  # noqa: PLC0415 (import not at top level) — see above
 
     user = User.objects.create_user(email=email)
-    Colleague.objects.create(name=name, email=email, source="wies", user=user)
+    Colleague.objects.create(name=name, email=email, user=user)
     return grant_business_manager(user)
 
 
@@ -62,5 +62,5 @@ def make_staff_user(email=STAFF_EMAIL, name="Staff"):
     from wies.rijksauth.models import User  # noqa: PLC0415 (import not at top level) — see above
 
     user = User.objects.create_user(email=email)
-    Colleague.objects.create(name=name, email=email, source="wies", user=user)
+    Colleague.objects.create(name=name, email=email, user=user)
     return user

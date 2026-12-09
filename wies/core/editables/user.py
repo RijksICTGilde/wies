@@ -29,7 +29,6 @@ def _save_user_field_and_sync_colleague(field_name: str) -> Callable[[Model, Any
             defaults={
                 "name": f"{user.first_name} {user.last_name}".strip() or user.email,
                 "email": user.email,
-                "source": "wies",
             },
         )
         colleague.name = f"{user.first_name} {user.last_name}".strip()

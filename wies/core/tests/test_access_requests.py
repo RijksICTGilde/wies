@@ -40,7 +40,7 @@ ALLOWED_DOMAINS = ["@rijksoverheid.nl", "@minbzk.nl"]
 
 def make_user_admin(email="beheerder@rijksoverheid.nl", first_name="Gea", last_name="Beheer"):
     user = User.objects.create_user(email=email, first_name=first_name, last_name=last_name)
-    Colleague.objects.create(name=f"{first_name} {last_name}", email=email, source="wies", user=user)
+    Colleague.objects.create(name=f"{first_name} {last_name}", email=email, user=user)
     user.groups.add(Group.objects.get(name=ROLE_USER_ADMIN))
     return user
 

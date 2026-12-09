@@ -196,7 +196,7 @@ class Command(BaseCommand):
             return
 
         # Ensure Colleague exists (needed before dev profile setup)
-        colleague = find_or_create_colleague_for_user(user, user.first_name, user.last_name, email, source="wies")
+        colleague = find_or_create_colleague_for_user(user, user.first_name, user.last_name, email)
 
         if settings.DEBUG:
             _setup_dev_profile(colleague)

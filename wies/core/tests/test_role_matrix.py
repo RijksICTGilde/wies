@@ -184,14 +184,14 @@ class RoleMatrixReaderTest(TestCase):
 
     def setUp(self):
         setup_roles()
-        self.other = Colleague.objects.create(name="Ander", email="ander@rijksoverheid.nl", source="wies")
+        self.other = Colleague.objects.create(name="Ander", email="ander@rijksoverheid.nl")
         self.other_user = User.objects.create_user(email="ander-account@rijksoverheid.nl")
         self.fixtures = {heading: self._build(heading, groups, staff) for heading, groups, staff in role_matrix.COLUMNS}
 
     def _build(self, heading, groups, staff):
         email = STAFF_EMAIL if staff else f"{heading.lower().replace(' ', '-')}@rijksoverheid.nl"
         user = User.objects.create_user(email=email)
-        colleague = Colleague.objects.create(name=heading, email=email, source="wies", user=user)
+        colleague = Colleague.objects.create(name=heading, email=email, user=user)
         user.groups.add(*Group.objects.filter(name__in=groups))
         user = User.objects.get(pk=user.pk)  # fresh, so no permission cache from before the groups
 
@@ -323,14 +323,14 @@ class RoleMatrixExtraRowTest(TestCase):
 
     def setUp(self):
         setup_roles()
-        self.other = Colleague.objects.create(name="Ander", email="ander@rijksoverheid.nl", source="wies")
+        self.other = Colleague.objects.create(name="Ander", email="ander@rijksoverheid.nl")
         self.other_user = User.objects.create_user(email="ander-account@rijksoverheid.nl")
         self.users = {}
         for heading, groups, staff in role_matrix.COLUMNS:
             # A heading is a label, which may hold a space ("Business Manager").
             email = STAFF_EMAIL if staff else f"{heading.lower().replace(' ', '-')}@rijksoverheid.nl"
             user = User.objects.create_user(email=email)
-            Colleague.objects.create(name=heading, email=email, source="wies", user=user)
+            Colleague.objects.create(name=heading, email=email, user=user)
             user.groups.add(*Group.objects.filter(name__in=groups))
             self.users[heading] = User.objects.get(pk=user.pk)  # fresh, no cached permissions
 

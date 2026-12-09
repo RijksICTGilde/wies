@@ -69,13 +69,11 @@ def validate_email_domain(email: str, *, user_facing: bool = False) -> None:
         raise InvalidEmailDomainError(email, user_facing=user_facing)
 
 
-def find_or_create_colleague_for_user(user, first_name, last_name, email, *, source):
+def find_or_create_colleague_for_user(user, first_name, last_name, email):
     """
-    Link a colleague with the given source to the given user. If the user is
-    already linked to a colleague, update it in place. Otherwise reuse an
-    unlinked colleague matching the email case-insensitively and the given
-    source. Otherwise create a new one. Colleagues from other sources are left
-    alone.
+    Link a colleague to the given user. If the user is already linked to a
+    colleague, update it in place. Otherwise reuse an unlinked colleague
+    matching the email case-insensitively. Otherwise create a new one.
     """
     name = f"{first_name} {last_name}"
 
@@ -86,7 +84,7 @@ def find_or_create_colleague_for_user(user, first_name, last_name, email, *, sou
         existing.save(update_fields=["name", "email"])
         return existing
 
-    unlinked = Colleague.objects.filter(email__iexact=email, user__isnull=True, source=source).order_by("id").first()
+    unlinked = Colleague.objects.filter(email__iexact=email, user__isnull=True).order_by("id").first()
     if unlinked is not None:
         unlinked.user = user
         unlinked.name = name
@@ -94,7 +92,7 @@ def find_or_create_colleague_for_user(user, first_name, last_name, email, *, sou
         unlinked.save(update_fields=["user", "name", "email"])
         return unlinked
 
-    return Colleague.objects.create(user=user, name=name, email=email, source=source)
+    return Colleague.objects.create(user=user, name=name, email=email)
 
 
 def _apply_groups(user, groups, updater) -> list:
@@ -145,7 +143,7 @@ def create_user(
         last_name=last_name,
     )
 
-    colleague = find_or_create_colleague_for_user(user, first_name, last_name, email, source="wies")
+    colleague = find_or_create_colleague_for_user(user, first_name, last_name, email)
 
     label_names = []
     if labels is not None:
@@ -218,7 +216,7 @@ def update_user(
     user.email = email
     user.save()
 
-    colleague = find_or_create_colleague_for_user(user, first_name, last_name, email, source="wies")
+    colleague = find_or_create_colleague_for_user(user, first_name, last_name, email)
 
     label_names = []
     if labels is not None:

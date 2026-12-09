@@ -56,11 +56,11 @@ def _account(name, **colleague_fields):
     """A colleague with a user account, the way a login leaves one."""
     email = f"{name.replace(' ', '.').lower()}@rijksoverheid.nl"
     user = User.objects.create_user(email=email)
-    return Colleague.objects.create(name=name, email=email, source="wies", user=user, **colleague_fields)
+    return Colleague.objects.create(name=name, email=email, user=user, **colleague_fields)
 
 
 def _without_account(name):
-    return Colleague.objects.create(name=name, email=f"{name.lower()}@rijksoverheid.nl", source="wies")
+    return Colleague.objects.create(name=name, email=f"{name.lower()}@rijksoverheid.nl")
 
 
 @pytest.fixture

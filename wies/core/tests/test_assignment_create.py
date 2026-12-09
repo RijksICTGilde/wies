@@ -58,12 +58,10 @@ class AssignmentCreateTest(TestCase):
         self.colleague = Colleague.objects.create(
             name="Test Consultant",
             email="consultant@rijksoverheid.nl",
-            source="wies",
         )
         self.business_manager_colleague = Colleague.objects.create(
             name="Business Manager Colleague",
             email="business_manager@rijksoverheid.nl",
-            source="wies",
             user=self.business_manager_user,
         )
         self.skill = Skill.objects.create(name="Python Developer")

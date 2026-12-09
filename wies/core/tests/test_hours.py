@@ -40,7 +40,7 @@ User = get_user_model()
 def _consultant(name, email):
     user = User.objects.create(email=email, onboarding_completed_at=timezone.now())
     user.groups.add(Group.objects.get(name=ROLE_CONSULTANT))
-    return Colleague.objects.create(name=name, email=email, source="wies", user=user)
+    return Colleague.objects.create(name=name, email=email, user=user)
 
 
 def _placement(colleague, name, start, end, hours=None):
@@ -58,7 +58,7 @@ def _placement(colleague, name, start, end, hours=None):
 
 class ContractPeriodModelTest(TestCase):
     def setUp(self):
-        self.colleague = Colleague.objects.create(name="Cora Contract", email="cora@x.nl", source="wies")
+        self.colleague = Colleague.objects.create(name="Cora Contract", email="cora@x.nl")
         self.today = timezone.now().date()
 
     def test_end_before_start_is_rejected(self):
@@ -350,9 +350,7 @@ class ProfileContractPeriodTest(TestCase):
         self.today = timezone.now().date()
         self.user = User.objects.create(email="me@rijksoverheid.nl", onboarding_completed_at=timezone.now())
         self.user.groups.add(Group.objects.get(name=ROLE_CONSULTANT))
-        self.colleague = Colleague.objects.create(
-            name="Ik Zelf", email="me@rijksoverheid.nl", source="wies", user=self.user
-        )
+        self.colleague = Colleague.objects.create(name="Ik Zelf", email="me@rijksoverheid.nl", user=self.user)
         self.client.force_login(self.user)
         self.add_url = reverse("contract-period-add", args=[self.colleague.public_id])
 
@@ -430,7 +428,6 @@ class ServiceHoursTest(TestCase):
         self.owner = Colleague.objects.create(
             name="Bas Business Manager",
             email="business_manager@rijksoverheid.nl",
-            source="wies",
             user=self.business_manager,
         )
         self.client.force_login(self.business_manager)
@@ -521,9 +518,7 @@ class UserSheetContractPeriodTest(TestCase):
         self.user = User.objects.create(
             email="kees@rijksoverheid.nl", first_name="Kees", last_name="Bos", onboarding_completed_at=timezone.now()
         )
-        self.colleague = Colleague.objects.create(
-            name="Kees Bos", email="kees@rijksoverheid.nl", source="wies", user=self.user
-        )
+        self.colleague = Colleague.objects.create(name="Kees Bos", email="kees@rijksoverheid.nl", user=self.user)
         self.add_url = reverse("contract-period-add", args=[self.colleague.public_id])
 
     def test_sheet_lists_periods_with_the_actions(self):
@@ -573,7 +568,7 @@ class UserSheetContractPeriodTest(TestCase):
         assert ContractPeriod.objects.filter(pk=period.pk).exists()
 
     def test_a_colleague_without_user_still_gets_an_event(self):
-        loose = Colleague.objects.create(name="Weg Gebruiker", email="weg@x.nl", source="wies")
+        loose = Colleague.objects.create(name="Weg Gebruiker", email="weg@x.nl")
         before = Event.objects.count()
         self.client.post(
             reverse("contract-period-add", args=[loose.public_id]),
@@ -993,7 +988,7 @@ class UserCreateContractPeriodTest(TestCase):
 
     def test_overlap_with_a_reused_colleagues_period_leaves_no_user(self):
         """An unlinked colleague on the same address is reused, periods and all."""
-        colleague = Colleague.objects.create(name="Kees Bos", email="kees@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="Kees Bos", email="kees@rijksoverheid.nl")
         ContractPeriod.objects.create(colleague=colleague, hours_per_week=36, start_date=self.today)
         response = self._post(contract_hours_per_week="32", contract_start_date=self.today.isoformat())
         assert "HX-Redirect" not in response
@@ -1024,15 +1019,13 @@ class ServiceHoursPermissionTest(TestCase):
         self.today = timezone.now().date()
         self.user = User.objects.create(email="c@rijksoverheid.nl", onboarding_completed_at=timezone.now())
         self.user.groups.add(Group.objects.get(name=ROLE_CONSULTANT))
-        self.colleague = Colleague.objects.create(
-            name="Con Sultant", email="c@rijksoverheid.nl", source="wies", user=self.user
-        )
+        self.colleague = Colleague.objects.create(name="Con Sultant", email="c@rijksoverheid.nl", user=self.user)
         self.placement = _placement(self.colleague, "Eigen klus", self.today, self.today + timedelta(days=90), hours=24)
         self.service = self.placement.service
         self.business_manager = User.objects.create(email="bm@rijksoverheid.nl", onboarding_completed_at=timezone.now())
         self.business_manager.groups.add(Group.objects.get(name=ROLE_BUSINESS_MANAGER))
         owner = Colleague.objects.create(
-            name="Bas Business Manager", email="bm@rijksoverheid.nl", source="wies", user=self.business_manager
+            name="Bas Business Manager", email="bm@rijksoverheid.nl", user=self.business_manager
         )
         self.service.assignment.owner = owner
         self.service.assignment.save(update_fields=["owner"])
@@ -1321,7 +1314,7 @@ class ContractHoursAudienceTest(TestCase):
 
     def setUp(self):
         setup_roles()
-        self.colleague = Colleague.objects.create(name="Cora", email="cora@x.nl", source="wies")
+        self.colleague = Colleague.objects.create(name="Cora", email="cora@x.nl")
         self.period = ContractPeriod.objects.create(
             colleague=self.colleague, hours_per_week=36, start_date=timezone.now().date()
         )

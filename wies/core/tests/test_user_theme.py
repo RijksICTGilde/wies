@@ -13,7 +13,7 @@ class UserThemeViewTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="thema@rijksoverheid.nl")
-        self.colleague = Colleague.objects.create(user=self.user, name="Thema", email=self.user.email, source="wies")
+        self.colleague = Colleague.objects.create(user=self.user, name="Thema", email=self.user.email)
         self.url = reverse("user-theme")
 
     def test_new_colleague_defaults_to_system(self):
@@ -55,7 +55,7 @@ class ThemeRenderTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="render@rijksoverheid.nl")
-        self.colleague = Colleague.objects.create(user=self.user, name="Render", email=self.user.email, source="wies")
+        self.colleague = Colleague.objects.create(user=self.user, name="Render", email=self.user.email)
 
     def test_system_renders_no_attribute(self):
         # Without the attribute the NLDD colours follow prefers-color-scheme;

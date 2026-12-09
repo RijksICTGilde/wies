@@ -10,12 +10,8 @@ logger = logging.getLogger(__name__)
 
 @receiver(user_logged_in)
 def link_colleague_on_login(sender, request, user, **kwargs):
-    """Link or create a Colleague for the User on login.
-
-    Only looks at source="wies" colleagues. OTYS-imported colleagues are matched
-    separately during sync — TODO: handle OTYS-imported users here when that's implemented.
-    """
-    colleague = Colleague.objects.filter(email__iexact=user.email, source="wies").first()
+    """Link or create a Colleague for the User on login, matched by email."""
+    colleague = Colleague.objects.filter(email__iexact=user.email).first()
     if colleague is not None:
         if colleague.user_id != user.id:
             colleague.user = user
@@ -25,5 +21,4 @@ def link_colleague_on_login(sender, request, user, **kwargs):
             user=user,
             name=f"{user.first_name} {user.last_name}".strip() or user.email,
             email=user.email,
-            source="wies",
         )

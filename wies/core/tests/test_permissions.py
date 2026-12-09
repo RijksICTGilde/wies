@@ -52,12 +52,12 @@ class _Setup(TestCase):
         self.owner_user = grant_business_manager(
             User.objects.create_user(email="bm@x.nl", first_name="B", last_name="M")
         )
-        self.owner = Colleague.objects.create(user=self.owner_user, name="B M", email="bm@x.nl", source="wies")
+        self.owner = Colleague.objects.create(user=self.owner_user, name="B M", email="bm@x.nl")
 
         self.placed_user = grant_consultant(
             User.objects.create_user(email="placed@x.nl", first_name="P", last_name="L")
         )
-        self.placed = Colleague.objects.create(user=self.placed_user, name="P L", email="placed@x.nl", source="wies")
+        self.placed = Colleague.objects.create(user=self.placed_user, name="P L", email="placed@x.nl")
 
         self.unrelated_user = User.objects.create_user(email="other@x.nl", first_name="O", last_name="T")
 
@@ -123,7 +123,7 @@ class AssignmentPermissionRulesTest(_Setup):
         """Ownership alone grants nothing: an owner outside the Business Manager group is
         treated as any other viewer (see ``update_assignment``)."""
         plain_user = User.objects.create_user(email="plain@x.nl", first_name="P", last_name="O")
-        plain = Colleague.objects.create(user=plain_user, name="P O", email="plain@x.nl", source="wies")
+        plain = Colleague.objects.create(user=plain_user, name="P O", email="plain@x.nl")
         owned = Assignment.objects.create(name="Plain", owner=plain, source="wies")
 
         assert has_permission(Verb.UPDATE, owned, plain_user) is False
@@ -252,7 +252,7 @@ class TheRoleNotOwnershipReachesTheDienstAndPlaatsingTest(_Setup):
     def setUp(self):
         super().setUp()
         stranger = grant_business_manager(User.objects.create_user(email="bm2@x.nl", first_name="B", last_name="2"))
-        Colleague.objects.create(user=stranger, name="B 2", email="bm2@x.nl", source="wies")
+        Colleague.objects.create(user=stranger, name="B 2", email="bm2@x.nl")
         self.other_business_manager_user = User.objects.get(pk=stranger.pk)
 
     def test_the_owning_bdm_reaches_the_dienst(self):
@@ -312,7 +312,7 @@ class PlacementPermissionTest(_Setup):
         client.force_login(self.placed_user)
         url = reverse("inline-edit", args=["placement", self.placement.public_id, "colleague"])
         # Try to replace the colleague — should be denied.
-        new_colleague = Colleague.objects.create(name="Stolen", email="x@x.nl", source="wies")
+        new_colleague = Colleague.objects.create(name="Stolen", email="x@x.nl")
         resp = client.post(url, {"colleague": new_colleague.public_id})
         assert resp.status_code == 200
         self.assertContains(resp, "geen rechten")
@@ -383,9 +383,7 @@ class PlacedWithoutTheConsultantRoleTest(_Setup):
     def setUp(self):
         super().setUp()
         self.placed_other_user = User.objects.create_user(email="placed-other@x.nl", first_name="P", last_name="B")
-        placed_other = Colleague.objects.create(
-            user=self.placed_other_user, name="P B", email="placed-other@x.nl", source="wies"
-        )
+        placed_other = Colleague.objects.create(user=self.placed_other_user, name="P B", email="placed-other@x.nl")
         # Placed on the same dienst as the consultant, not the owner of it, no role.
         Placement.objects.create(colleague=placed_other, service=self.service, source="wies")
 
