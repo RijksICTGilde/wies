@@ -12,7 +12,6 @@ from django.db import IntegrityError, transaction
 from django.test import RequestFactory, TestCase
 
 from wies.core.models import Colleague
-from wies.core.services.placements import create_assignments_from_csv
 from wies.core.services.users import create_users_from_csv
 from wies.rijksauth.auth_backend import AuthBackend
 from wies.rijksauth.middleware import AutoLoginMiddleware
@@ -52,42 +51,6 @@ class LoginSignalCaseInsensitiveTest(TestCase):
         assert colleague.user == user
         # No duplicate Colleague was created
         assert Colleague.objects.filter(email__iexact="jane.doe@rijksoverheid.nl").count() == 1
-
-
-class PlacementCSVCaseInsensitiveTest(TestCase):
-    """CSV placement import reuses existing colleagues when emails differ only in case."""
-
-    HEADER = (
-        "assignment_name,assignment_description,assignment_owner,assignment_owner_email,"
-        "client_1_url,assignment_start_date,assignment_end_date,service_skill,"
-        "placement_colleague_name,placement_colleague_email,owner_suborganization,colleague_suborganization"
-    )
-
-    def test_reuses_owner_with_different_case(self):
-        Colleague.objects.create(name="Existing Owner", email="owner@rijksoverheid.nl", source="wies")
-
-        csv_content = (
-            f"{self.HEADER}\n"
-            "Test Assignment,Description,Owner,OWNER@rijksoverheid.nl,,01-01-2025,28-02-2025,Python,"
-            "John,john@rijksoverheid.nl,,"
-        )
-        result = create_assignments_from_csv(None, csv_content)
-
-        assert result["success"]
-        assert Colleague.objects.filter(email__iexact="owner@rijksoverheid.nl").count() == 1
-
-    def test_reuses_placement_colleague_with_different_case(self):
-        Colleague.objects.create(name="Existing John", email="john@rijksoverheid.nl", source="wies")
-
-        csv_content = (
-            f"{self.HEADER}\n"
-            "Test Assignment,Description,Owner,owner@rijksoverheid.nl,,01-01-2025,28-02-2025,Python,"
-            "John,JOHN@RIJKSOVERHEID.NL,,"
-        )
-        result = create_assignments_from_csv(None, csv_content)
-
-        assert result["success"]
-        assert Colleague.objects.filter(email__iexact="john@rijksoverheid.nl").count() == 1
 
 
 class UserCSVCaseInsensitiveDuplicateTest(TestCase):

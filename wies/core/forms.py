@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import NamedTuple
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
@@ -16,7 +17,15 @@ from wies.core.editables.service import ServiceEditables
 from wies.core.editables.user import UserEditables
 
 from .form_mixins import NlddFormMixin
-from .models import HOURS_PER_WEEK_CHOICES, Colleague, ContractPeriod, Label, LabelCategory, Suborganization
+from .models import (
+    HOURS_PER_WEEK_CHOICES,
+    AccessRequest,
+    Colleague,
+    ContractPeriod,
+    Label,
+    LabelCategory,
+    Suborganization,
+)
 from .querysets import annotate_placement_dates
 from .roles import may_change_email, role_label
 from .services.users import validate_email_domain
@@ -386,6 +395,62 @@ class UserForm(NlddFormMixin, forms.ModelForm):
                 self.add_error("contract_hours_per_week", "Vul het aantal uren per week in.")
 
         return cleaned_data
+
+
+class AccessRequestForm(NlddFormMixin, forms.ModelForm):
+    """What someone without an account fills in to ask for access.
+
+    No email field: the address is the verified one from the login, so nobody can
+    ask on behalf of an address that is not theirs.
+    """
+
+    suborganization = forms.ModelChoiceField(
+        label="Onderdeel",
+        queryset=Suborganization.objects.all(),
+        to_field_name="public_id",
+        required=False,
+        empty_label="Weet ik niet",
+    )
+
+    class Meta:
+        model = AccessRequest
+        fields = ["first_name", "last_name", "suborganization", "motivation"]
+        widgets = {"motivation": forms.Textarea(attrs={"rows": 4})}
+        help_texts = {"motivation": "Bijvoorbeeld je team of je functie."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # WCAG 1.3.5: the requester fills in their own name.
+        self.fields["first_name"].widget.attrs["autocomplete"] = "given-name"
+        self.fields["last_name"].widget.attrs["autocomplete"] = "family-name"
+
+
+class MailCheckboxMixin(forms.Form):
+    """Whether the person gets a mail about what the beheerder just did."""
+
+    send_mail = forms.BooleanField(required=False, initial=True)
+
+    def offer_mail(self, label: str) -> None:
+        """Shown but switched off without a relay, so the beheerder sees no mail goes out."""
+        field = self.fields["send_mail"]
+        field.label = label
+        if not settings.EMAIL_ENABLED:
+            field.label = f"{label} (Wies kan nu geen e-mail versturen)"
+            field.disabled = True
+            field.initial = False
+
+
+class UserCreateForm(MailCheckboxMixin, UserForm):
+    """The new-user sheet, plus the welcome mail."""
+
+
+class AccessRequestRejectForm(MailCheckboxMixin, NlddFormMixin, forms.Form):
+    decision_note = forms.CharField(
+        label="Reden",
+        required=False,
+        max_length=500,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
 
 
 class UserDeleteForm(NlddFormMixin, forms.Form):

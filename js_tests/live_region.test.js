@@ -83,6 +83,10 @@ beforeEach(() => {
         null
       );
     },
+    outcome: null,
+    querySelector(selector) {
+      return selector === "[data-focus-on-load]" ? this.outcome : null;
+    },
     querySelectorAll(selector) {
       if (selector === "nldd-notification[text]") return this.notifications;
       if (selector === "nldd-sheet") return this.sheets;
@@ -256,6 +260,18 @@ describe("handleLoad", () => {
       2,
       "after the load, the same words are a new notification again",
     );
+  });
+
+  it("focuses an outcome marked data-focus-on-load itself, after the page announcement", () => {
+    doc.outcome = focusable();
+    live().handleLoad();
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].ms, 1000);
+    assert.deepEqual(doc.outcome.focusCalls, [], "not before the delay");
+    timers[0].fn();
+    assert.equal(doc.outcome.attributes.tabindex, "-1");
+    assert.deepEqual(doc.outcome.focusCalls, [undefined]);
+    assert.equal(alertRegion.focusCalls.length, 0);
   });
 
   it("does nothing without flash messages", () => {

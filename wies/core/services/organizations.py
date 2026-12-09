@@ -118,6 +118,30 @@ def build_source_url(system_id: str, name: str) -> str:
     return f"https://organisaties.overheid.nl/{system_id}/{slug}/"
 
 
+_SOURCE_URL_SYSTEM_ID = re.compile(r"organisaties\.overheid\.nl/(\d+)(?:/|$)")
+
+
+def organization_for_url(url: str) -> OrganizationUnit | None:
+    """The organization an organisaties.overheid.nl URL points to, or None.
+
+    Matches on the system id in the path, so a missing trailing slash or a slug
+    that differs from ours (``build_source_url`` derives it from the name) still
+    finds the organization.
+    """
+    url = url.strip()
+    match = _SOURCE_URL_SYSTEM_ID.search(url)
+    if match is None:
+        return OrganizationUnit.objects.filter(source_url__in={url, url.rstrip("/"), url.rstrip("/") + "/"}).first()
+    system_id = match.group(1)
+    return (
+        OrganizationUnit.objects.filter(
+            Q(system_id=system_id) | Q(source_url__startswith=f"https://organisaties.overheid.nl/{system_id}/")
+        )
+        .order_by("id")
+        .first()
+    )
+
+
 @dataclass
 class SyncResult:
     """Result of organization sync."""
@@ -1078,7 +1102,7 @@ def get_org_levels_action(org: OrganizationUnit, base_url: str = "/") -> dict:
     """
     breadcrumb = get_org_breadcrumb(org, base_url)
     levels = [
-        {"text": level["label"], "icon": "stack", "attrs": {"data-href": level["url"]}}
+        {"text": level["label"], "icon": "stack", "attrs": {"href": level["url"]}}
         for level in [breadcrumb, *reversed(breadcrumb["ancestors"])]
     ]
     return {"text": "Bekijk opdrachten", "icon": "stack", "submenu": levels}

@@ -69,18 +69,20 @@
     </nldd-segmented-control>
     {# Only meaningful for the inherited period; placement_period_toggle.js
              hides it once an own period is chosen. #}
-    <nldd-form-field-help-text data-service-period-help>
-    De periode van de opdracht is
-    {%- if panel_data.service.start_date and panel_data.service.end_date %}
-      {{ panel_data.service.start_date|datum_nl }} t/m {{ panel_data.service.end_date|datum_nl }}
-    {%- elif panel_data.service.start_date %}
-      vanaf {{ panel_data.service.start_date|datum_nl }}
-    {%- elif panel_data.service.end_date %}
-      t/m {{ panel_data.service.end_date|datum_nl }}
-    {%- else %}
-      onbekend
-    {%- endif %}
-    </nldd-form-field-help-text>
+    <nldd-text slot="help-text" data-service-period-help>
+    <p>
+      De periode van de opdracht is
+      {%- if panel_data.service.start_date and panel_data.service.end_date %}
+        {{ panel_data.service.start_date|datum_nl }} t/m {{ panel_data.service.end_date|datum_nl }}
+      {%- elif panel_data.service.start_date %}
+        vanaf {{ panel_data.service.start_date|datum_nl }}
+      {%- elif panel_data.service.end_date %}
+        t/m {{ panel_data.service.end_date|datum_nl }}
+      {%- else %}
+        onbekend
+      {%- endif %}
+    </p>
+    </nldd-text>
     </nldd-form-field>
     {# Written out instead of as_field_group(): the `hidden` must be there
        server-side so the first paint already shows the collapsed state and the
