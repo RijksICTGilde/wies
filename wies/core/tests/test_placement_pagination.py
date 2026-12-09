@@ -48,7 +48,6 @@ class TestPlacementPagination:
             colleague = Colleague.objects.create(
                 name=f"Test Colleague {i}",
                 email=f"colleague{i}@test.com",
-                source="wies",
             )
 
             assignment = Assignment.objects.create(
@@ -107,7 +106,6 @@ class TestPlacementPagination:
             colleague = Colleague.objects.create(
                 name=f"Test Colleague {i}",
                 email=f"colleague{i}@test.com",
-                source="wies",
             )
 
             # Alternate between current and historical assignments

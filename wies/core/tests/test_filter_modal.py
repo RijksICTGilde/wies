@@ -74,9 +74,7 @@ class FilterModalTest(TestCase):
         for i, suborganization in enumerate(self.suborganizations):
             email = f"consultant{i}@rijksoverheid.nl"
             user = grant_consultant(User.objects.create_user(email=email))
-            Colleague.objects.create(
-                name=f"Consultant {i}", email=email, source="wies", user=user, suborganization=suborganization
-            )
+            Colleague.objects.create(name=f"Consultant {i}", email=email, user=user, suborganization=suborganization)
         self.client.force_login(self.business_manager)
         with patch("wies.core.views.bezetting.colleague_occupancy") as occupancy:
             response = self._modal("bezetting", "onderdeel")

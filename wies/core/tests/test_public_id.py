@@ -74,7 +74,7 @@ class AssignmentPublicIdRoutingTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="u@rijksoverheid.nl", first_name="U", last_name="s")
-        self.owner = Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl", source="wies")
+        self.owner = Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl")
         # Ownership only grants edit/delete rights combined with the Business Manager role.
         grant_business_manager(self.user)
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner, source="wies")
@@ -110,7 +110,7 @@ class AssignmentPanelParamTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="u@rijksoverheid.nl", first_name="U", last_name="s")
-        self.owner = Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl", source="wies")
+        self.owner = Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner, source="wies")
         self.client.force_login(self.user)
 
@@ -155,8 +155,8 @@ class AssignmentPanelParamTests(TestCase):
 
 class ColleaguePublicIdTests(TestCase):
     def test_new_colleague_gets_a_unique_uuid_public_id(self):
-        c1 = Colleague.objects.create(name="A", email="a@rijksoverheid.nl", source="wies")
-        c2 = Colleague.objects.create(name="B", email="b@rijksoverheid.nl", source="wies")
+        c1 = Colleague.objects.create(name="A", email="a@rijksoverheid.nl")
+        c2 = Colleague.objects.create(name="B", email="b@rijksoverheid.nl")
 
         assert_is_public_id(c1.public_id)
         assert c1.public_id != c2.public_id
@@ -177,8 +177,8 @@ class ColleaguePanelParamTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="u@rijksoverheid.nl", first_name="U", last_name="s")
-        Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl", source="wies")
-        self.colleague = Colleague.objects.create(name="Jan Testcollega", email="jan@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(user=self.user, name="Owner", email="u@rijksoverheid.nl")
+        self.colleague = Colleague.objects.create(name="Jan Testcollega", email="jan@rijksoverheid.nl")
         self.client.force_login(self.user)
 
     def _panel(self, route, value):
@@ -209,7 +209,7 @@ class PlacementPublicIdTests(TestCase):
         skill = Skill.objects.create(name="Dev")
         assignment = Assignment.objects.create(name="A", source="wies")
         service = Service.objects.create(assignment=assignment, description="", skill=skill, source="wies")
-        colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl")
         p1 = Placement.objects.create(colleague=colleague, service=service, source="wies")
         p2 = Placement.objects.create(colleague=colleague, service=service, source="wies")
 
@@ -432,9 +432,7 @@ class InlineEditChoicePublicIdTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="own@rijksoverheid.nl", first_name="Own")
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Own", email="own@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Own", email="own@rijksoverheid.nl")
         self.suborganization = Suborganization.objects.create(name="Rijks ICT Gilde")
         self.client.force_login(self.user)
         self.url = reverse("inline-edit", args=["colleague", self.colleague.public_id, "suborganization"])
@@ -471,13 +469,12 @@ class FilterFacetFailClosedTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(email="viewer@rijksoverheid.nl", first_name="Viewer")
-        Colleague.objects.create(user=self.user, name="Viewer", email="viewer@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(user=self.user, name="Viewer", email="viewer@rijksoverheid.nl")
         # A second colleague carries the placement, so the row we look for is
         # not the viewer's own name in the header.
         placed = Colleague.objects.create(
             name=self.PLACED_NAME,
             email="placed@rijksoverheid.nl",
-            source="wies",
             suborganization=Suborganization.objects.create(name="Rijks ICT Gilde"),
         )
         category = LabelCategory.objects.create(name="Expertise", color="#B3D7EE")

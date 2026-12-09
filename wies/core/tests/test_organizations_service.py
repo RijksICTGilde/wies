@@ -1003,7 +1003,7 @@ class SyncOrganizationsCleanupTest(TestCase):
     def test_does_not_delete_inactive_org_with_assignments(self):
         """Test that inactive org with assignment relations is NOT deleted"""
         org = OrganizationUnit.objects.create(name="Linked Org", end_date=timezone.now().date())
-        colleague = Colleague.objects.create(name="Test", email="test@test.nl", source="MANUAL")
+        colleague = Colleague.objects.create(name="Test", email="test@test.nl")
         assignment = Assignment.objects.create(name="Test Assignment", owner=colleague, source="MANUAL")
         AssignmentOrganizationUnit.objects.create(assignment=assignment, organization=org)
 

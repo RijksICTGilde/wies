@@ -261,9 +261,9 @@ class ListVisibilityParityTest(TestCase):
 
     def setUp(self):
         self.skill = Skill.objects.create(name="Python Developer")
-        self.placed = Colleague.objects.create(name="Placed", email="placed@rijksoverheid.nl", source="wies")
-        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl", source="wies")
-        self.unrelated = Colleague.objects.create(name="Other", email="other@rijksoverheid.nl", source="wies")
+        self.placed = Colleague.objects.create(name="Placed", email="placed@rijksoverheid.nl")
+        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl")
+        self.unrelated = Colleague.objects.create(name="Other", email="other@rijksoverheid.nl")
 
         self.assignment = Assignment.objects.create(name="A", source="wies", owner=self.owner)
         self.active = self._place(start=YESTERDAY, end=TOMORROW)

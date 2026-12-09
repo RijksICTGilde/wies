@@ -50,8 +50,10 @@ def sync_all_otys_iir_records():
 
         placements_synced = 0
 
-        # Sync candidates (colleagues)
+        # Sync candidates (colleagues). A colleague is one person, matched by
+        # email; an existing colleague is linked as is, Wies owns its record.
         logger.info("Syncing %d candidates...", len(otys_candidates))
+        colleague_by_candidate_uid: dict[str, Colleague] = {}
         for otys_candidate in otys_candidates:
             uid = otys_candidate["uid"]
             firstname = otys_candidate.get("Person", {}).get("firstName", "")
@@ -69,22 +71,18 @@ def sync_all_otys_iir_records():
                 logger.warning("Skipping candidate %s - missing name", uid)
                 continue
 
-            # Prepare colleague data
-            colleague_data = {
-                "name": name,
-                "source_url": f"{settings.OTYS_URL}/us/modular.html#/candidates/{uid}",
-                "email": email or "",
+            if not email:
+                logger.warning("Skipping candidate %s - missing email", uid)
+                continue
+
+            colleague = Colleague.objects.filter(email__iexact=email).order_by("id").first()
+            if colleague is None:
                 # All OTYS-synced colleagues belong to the 'I-Interim Rijk' suborganization
-                "suborganization": i_interim_rijk_suborg,
-            }
-
-            # Update or create colleague based on source and source_id
-            colleague, created = Colleague.objects.update_or_create(
-                source_id=str(uid), source="otys_iir", defaults=colleague_data
-            )
-
-            action = "Created" if created else "Updated"
-            logger.debug("%s colleague: %s (uid: %s)", action, name, uid)
+                colleague = Colleague.objects.create(name=name, email=email, suborganization=i_interim_rijk_suborg)
+                logger.debug("Created colleague: %s (uid: %s)", name, uid)
+            else:
+                logger.debug("Linked colleague: %s (uid: %s)", colleague.name, uid)
+            colleague_by_candidate_uid[str(uid)] = colleague
 
         # Sync vacancies (assignments + services)
         logger.info("Syncing %d vacancies...", len(otys_vacancies))
@@ -140,12 +138,10 @@ def sync_all_otys_iir_records():
                     logger.warning("Skipping procedure %s - missing candidate or procedure UID", procedure_uid)
                     continue
 
-                # Find the colleague by source_id
-                try:
-                    colleague = Colleague.objects.get(source_id=str(candidate_uid), source="otys_iir")
-                except Colleague.DoesNotExist:
+                colleague = colleague_by_candidate_uid.get(str(candidate_uid))
+                if colleague is None:
                     logger.warning(
-                        "Colleague with source_id %s not found for procedure %s", candidate_uid, procedure_uid
+                        "Colleague for candidate %s not found for procedure %s", candidate_uid, procedure_uid
                     )
                     continue
 
@@ -157,7 +153,6 @@ def sync_all_otys_iir_records():
                     "colleague": colleague,
                     "service": service,
                     "period_source": "SERVICE",
-                    "hours_source": "SERVICE",
                     "source_url": f"{settings.OTYS_URL}/us/modular.html#/procedures/{procedure_uid}",
                 }
 

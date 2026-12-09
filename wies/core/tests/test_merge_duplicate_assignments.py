@@ -21,9 +21,7 @@ User = get_user_model()
 class MergeDuplicateAssignmentsTest(TestCase):
     def setUp(self):
         user = User.objects.create_user(email="owner@x.nl", first_name="Owner", last_name="Business Manager")
-        self.owner = Colleague.objects.create(
-            user=user, name="Owner Business Manager", email="owner@x.nl", source="wies"
-        )
+        self.owner = Colleague.objects.create(user=user, name="Owner Business Manager", email="owner@x.nl")
         self.org = OrganizationUnit.objects.create(name="Org A", abbreviations=["OA"])
         self.org_b = OrganizationUnit.objects.create(name="Org B", abbreviations=["OB"])
         self.skill = Skill.objects.create(name="Developer")
@@ -48,7 +46,6 @@ class MergeDuplicateAssignmentsTest(TestCase):
                 user=u,
                 name=colleague_name,
                 email=f"user{self._user_counter}@x.nl",
-                source="wies",
             )
             Placement.objects.create(colleague=col, service=svc, source="wies")
         return svc
@@ -72,7 +69,7 @@ class MergeDuplicateAssignmentsTest(TestCase):
 
     def test_different_owners_not_grouped(self):
         user2 = User.objects.create_user(email="other@x.nl", first_name="Other", last_name="Business Manager")
-        owner2 = Colleague.objects.create(user=user2, name="Other Business Manager", email="other@x.nl", source="wies")
+        owner2 = Colleague.objects.create(user=user2, name="Other Business Manager", email="other@x.nl")
 
         self._make_assignment("CIV", self.org)
         a2 = Assignment.objects.create(name="CIV", owner=owner2, source="wies")

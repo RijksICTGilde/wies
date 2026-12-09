@@ -40,36 +40,30 @@ class LabelFilteringAndDisplayTest(TestCase):
         # Create users with linked colleagues that have labels
         self.user1 = User.objects.create_user(email="user1@rijksoverheid.nl", first_name="User", last_name="One")
         self.user1_colleague = Colleague.objects.create(
-            user=self.user1, name="User One", email="user1@rijksoverheid.nl", source="wies"
+            user=self.user1, name="User One", email="user1@rijksoverheid.nl"
         )
         self.user1_colleague.labels.add(self.thema_a_label, self.python_label)
 
         self.user2 = User.objects.create_user(email="user2@rijksoverheid.nl", first_name="User", last_name="Two")
         self.user2_colleague = Colleague.objects.create(
-            user=self.user2, name="User Two", email="user2@rijksoverheid.nl", source="wies"
+            user=self.user2, name="User Two", email="user2@rijksoverheid.nl"
         )
         self.user2_colleague.labels.add(self.thema_b_label)
 
         self.user3 = User.objects.create_user(email="user3@rijksoverheid.nl", first_name="User", last_name="Three")
         self.user3_colleague = Colleague.objects.create(
-            user=self.user3, name="User Three", email="user3@rijksoverheid.nl", source="wies"
+            user=self.user3, name="User Three", email="user3@rijksoverheid.nl"
         )
         self.user3_colleague.labels.add(self.thema_a_label, self.django_label)
 
         # Create colleagues (without users) with labels
-        self.colleague1 = Colleague.objects.create(
-            name="Colleague One", email="colleague1@rijksoverheid.nl", source="wies"
-        )
+        self.colleague1 = Colleague.objects.create(name="Colleague One", email="colleague1@rijksoverheid.nl")
         self.colleague1.labels.add(self.thema_a_label)
 
-        self.colleague2 = Colleague.objects.create(
-            name="Colleague Two", email="colleague2@rijksoverheid.nl", source="wies"
-        )
+        self.colleague2 = Colleague.objects.create(name="Colleague Two", email="colleague2@rijksoverheid.nl")
         self.colleague2.labels.add(self.thema_c_label)
 
-        self.colleague3 = Colleague.objects.create(
-            name="Colleague Three", email="colleague3@rijksoverheid.nl", source="wies"
-        )
+        self.colleague3 = Colleague.objects.create(name="Colleague Three", email="colleague3@rijksoverheid.nl")
         self.colleague3.labels.add(self.thema_a_label)
 
         # Create placements
@@ -177,9 +171,7 @@ class LabelFilteringAndDisplayTest(TestCase):
         self.client.force_login(self.auth_user)
 
         # Create colleague without labels
-        no_label_colleague = Colleague.objects.create(
-            name="No Label Colleague", email="nolabel@colleague.com", source="wies"
-        )
+        no_label_colleague = Colleague.objects.create(name="No Label Colleague", email="nolabel@colleague.com")
 
         # Create placement for colleague without labels
         Placement.objects.create(colleague=no_label_colleague, service=self.service, source="wies")
@@ -201,9 +193,7 @@ class LabelFilteringAndDisplayTest(TestCase):
                 first_name="User",
                 last_name=f"{i}",
             )
-            colleague = Colleague.objects.create(
-                user=user, name=f"User {i}", email=f"paginated{i}@rijksoverheid.nl", source="wies"
-            )
+            colleague = Colleague.objects.create(user=user, name=f"User {i}", email=f"paginated{i}@rijksoverheid.nl")
             colleague.labels.add(self.thema_a_label)
 
         # Request first page with label filter

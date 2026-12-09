@@ -27,9 +27,7 @@ class InlineEditConcurrencyTests(TestCase):
         self.owner_user = User.objects.create_user(email="owner@rijksoverheid.nl", first_name="O", last_name="w")
         # Ownership only grants edit rights combined with the Business Manager role.
         grant_business_manager(self.owner_user)
-        self.owner = Colleague.objects.create(
-            user=self.owner_user, name="Owner", email="owner@rijksoverheid.nl", source="wies"
-        )
+        self.owner = Colleague.objects.create(user=self.owner_user, name="Owner", email="owner@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="Original Name", owner=self.owner, source="wies")
         self.client.force_login(self.owner_user)
 
@@ -183,10 +181,8 @@ class InlineEditGroupCustomTemplateConcurrencyTests(TestCase):
         self.owner_user = User.objects.create_user(email="bm@rijksoverheid.nl", first_name="B", last_name="m")
         # Ownership only grants edit rights combined with the Business Manager role.
         grant_business_manager(self.owner_user)
-        self.owner = Colleague.objects.create(
-            user=self.owner_user, name="BM", email="bm@rijksoverheid.nl", source="wies"
-        )
-        self.placed = Colleague.objects.create(name="Placed", email="placed@rijksoverheid.nl", source="wies")
+        self.owner = Colleague.objects.create(user=self.owner_user, name="BM", email="bm@rijksoverheid.nl")
+        self.placed = Colleague.objects.create(name="Placed", email="placed@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="A", owner=self.owner, source="wies")
         self.service = Service.objects.create(
             description="S", assignment=self.assignment, skill=Skill.objects.create(name="Python"), source="wies"
@@ -246,9 +242,7 @@ class TokenlessPostTests(TestCase):
         self.user = User.objects.create_user(email="owner3@rijksoverheid.nl", first_name="O", last_name="w")
         # Ownership only grants edit rights combined with the Business Manager role.
         grant_business_manager(self.user)
-        self.owner = Colleague.objects.create(
-            user=self.user, name="Owner", email="owner3@rijksoverheid.nl", source="wies"
-        )
+        self.owner = Colleague.objects.create(user=self.user, name="Owner", email="owner3@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="Original", owner=self.owner, source="wies")
         self.client.force_login(self.user)
         self.url = reverse("inline-edit", args=["assignment", self.assignment.public_id, "name"])

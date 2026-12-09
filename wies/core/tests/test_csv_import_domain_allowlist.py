@@ -37,7 +37,7 @@ class CsvImportDomainAllowlistTests(TestCase):
         assert Colleague.objects.filter(email__iexact="john@rijksoverheid.nl").exists()
 
     def test_existing_out_of_domain_colleague_is_still_referenced(self):
-        Colleague.objects.create(name="Extern", email="extern@otys.example", source="otys_iir")
+        Colleague.objects.create(name="Extern", email="extern@otys.example")
 
         result = create_assignments_from_csv(None, _csv(colleague_email="extern@otys.example"))
 

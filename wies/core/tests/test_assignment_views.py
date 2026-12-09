@@ -72,14 +72,12 @@ class AssignmentEditAttributeTest(TestCase):
             user=self.owner_user,
             name="Owner Colleague",
             email="owner@rijksoverheid.nl",
-            source="wies",
         )
 
         self.assigned_colleague = Colleague.objects.create(
             user=self.assigned_user,
             name="Assigned Colleague",
             email="assigned@rijksoverheid.nl",
-            source="wies",
         )
 
         # extra_info must exceed the fold threshold to exercise the toggle.
@@ -176,7 +174,6 @@ class AssignmentEditAttributeTest(TestCase):
         other_colleague = Colleague.objects.create(
             name="Other Business Manager",
             email="other-business_manager@rijksoverheid.nl",
-            source="wies",
         )
 
         response = self.client.post(
@@ -219,7 +216,6 @@ class AssignmentEditAttributeTest(TestCase):
             user=new_business_manager_user,
             name="New Business Manager",
             email="new-business_manager@rijksoverheid.nl",
-            source="wies",
         )
 
         response = post_inline_edit(
@@ -280,7 +276,6 @@ class AssignmentEditAttributeTest(TestCase):
             user=new_business_manager_user,
             name="New Business Manager",
             email="bdm2@rijksoverheid.nl",
-            source="wies",
         )
         self.client.force_login(admin_user)
 
@@ -824,10 +819,10 @@ class TimelinePlacementPrivacyTests(TestCase):
         self.unrelated_user = User.objects.create_user(email="other@rijksoverheid.nl", first_name="U", last_name="n")
 
         self.owner_colleague = Colleague.objects.create(
-            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl", source="wies"
+            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl"
         )
         self.hidden_colleague = Colleague.objects.create(
-            user=self.hidden_user, name="Hidden Colleague", email="hidden@rijksoverheid.nl", source="wies"
+            user=self.hidden_user, name="Hidden Colleague", email="hidden@rijksoverheid.nl"
         )
 
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner_colleague, source="wies")
@@ -894,7 +889,7 @@ class TimelinePlacementPrivacyTests(TestCase):
             email="business_manager@rijksoverheid.nl", first_name="B", last_name="dm"
         )
         Colleague.objects.create(
-            user=business_manager_user, name="Bm Colleague", email="business_manager@rijksoverheid.nl", source="wies"
+            user=business_manager_user, name="Bm Colleague", email="business_manager@rijksoverheid.nl"
         )
         grant_business_manager(business_manager_user)
 
@@ -956,7 +951,7 @@ class TimelinePlacementPrivacyTests(TestCase):
         self._legacy_event()
         business_manager_user = User.objects.create_user(email="bdm@rijksoverheid.nl", first_name="B", last_name="dm")
         Colleague.objects.create(
-            user=business_manager_user, name="Business Manager Colleague", email="bdm@rijksoverheid.nl", source="wies"
+            user=business_manager_user, name="Business Manager Colleague", email="bdm@rijksoverheid.nl"
         )
         grant_business_manager(business_manager_user)
 
@@ -1022,10 +1017,10 @@ class TimelineColleagueIdentityTests(TestCase):
         self.unrelated_user = User.objects.create_user(email="other@rijksoverheid.nl", first_name="U", last_name="n")
 
         owner_colleague = Colleague.objects.create(
-            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl", source="wies"
+            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl"
         )
         self.hidden_colleague = Colleague.objects.create(
-            user=self.hidden_user, name="Hidden Colleague", email="hidden@rijksoverheid.nl", source="wies"
+            user=self.hidden_user, name="Hidden Colleague", email="hidden@rijksoverheid.nl"
         )
 
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=owner_colleague, source="wies")
@@ -1072,7 +1067,7 @@ class TimelineColleagueIdentityTests(TestCase):
 
     def _namesake(self, email):
         user = User.objects.create_user(email=email, first_name="N", last_name="amesake")
-        Colleague.objects.create(user=user, name="Hidden Colleague", email=email, source="wies")
+        Colleague.objects.create(user=user, name="Hidden Colleague", email=email)
         return user
 
     def test_placed_colleague_keeps_own_history_after_rename(self):
@@ -1121,7 +1116,7 @@ class TimelineColleagueIdentityTests(TestCase):
         self._rename_placed_colleague()
         business_manager_user = User.objects.create_user(email="bdm@rijksoverheid.nl", first_name="B", last_name="dm")
         Colleague.objects.create(
-            user=business_manager_user, name="Business Manager Colleague", email="bdm@rijksoverheid.nl", source="wies"
+            user=business_manager_user, name="Business Manager Colleague", email="bdm@rijksoverheid.nl"
         )
         grant_business_manager(business_manager_user)
 
@@ -1143,7 +1138,7 @@ class AssignmentDeleteViewTests(TestCase):
             User.objects.create_user(email="owner-del@rijksoverheid.nl", first_name="Owner", last_name="BM")
         )
         self.owner_colleague = Colleague.objects.create(
-            user=self.owner_user, name="Owner BM", email="owner-del@rijksoverheid.nl", source="wies"
+            user=self.owner_user, name="Owner BM", email="owner-del@rijksoverheid.nl"
         )
 
         # A direct change_assignment grant is no role: it opens no delete.
@@ -1156,7 +1151,7 @@ class AssignmentDeleteViewTests(TestCase):
             email="placed-del@rijksoverheid.nl", first_name="Placed", last_name="User"
         )
         self.placed_colleague = Colleague.objects.create(
-            user=self.placed_user, name="Placed User", email="placed-del@rijksoverheid.nl", source="wies"
+            user=self.placed_user, name="Placed User", email="placed-del@rijksoverheid.nl"
         )
 
         self.unrelated_user = User.objects.create_user(

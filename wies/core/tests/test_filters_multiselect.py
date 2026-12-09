@@ -49,7 +49,6 @@ class FilterCombiningTestBase(TestCase):
         colleague = Colleague.objects.create(
             name=colleague_name,
             email=f"{colleague_name.replace(' ', '').lower()}@rijksoverheid.nl",
-            source="wies",
         )
         if labels:
             colleague.labels.add(*labels)

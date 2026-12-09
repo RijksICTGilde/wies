@@ -27,7 +27,7 @@ class ServicePanelTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.viewer = User.objects.create_user(email="v@rijksoverheid.nl")
-        Colleague.objects.create(user=self.viewer, name="Viewer", email="v@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(user=self.viewer, name="Viewer", email="v@rijksoverheid.nl")
         self.assignment = Assignment.objects.create(name="Zaaksysteem", source="wies")
         self.skill = Skill.objects.create(name="Dev")
         self.service = Service.objects.create(
@@ -64,9 +64,7 @@ class ServicePanelTest(TestCase):
         assert "<script>x</script>" not in body
 
     def _place(self, name, **placement):
-        colleague = Colleague.objects.create(
-            name=name, email=f"{name.split()[0].lower()}@rijksoverheid.nl", source="wies"
-        )
+        colleague = Colleague.objects.create(name=name, email=f"{name.split()[0].lower()}@rijksoverheid.nl")
         role = Service.objects.create(assignment=self.assignment, skill=self.skill, source="wies")
         Placement.objects.create(colleague=colleague, service=role, source="wies", **placement)
         return colleague
@@ -312,15 +310,13 @@ class ServicePanelOnlyVacanciesTest(TestCase):
 
         # A plain consultant on the team: no rights beyond seeing the opdracht.
         self.viewer = User.objects.create_user(email="v@rijksoverheid.nl")
-        viewer_colleague = Colleague.objects.create(
-            user=self.viewer, name="Viewer", email="v@rijksoverheid.nl", source="wies"
-        )
+        viewer_colleague = Colleague.objects.create(user=self.viewer, name="Viewer", email="v@rijksoverheid.nl")
         self._place(viewer_colleague, hours=10, start=-5, end=50)
 
-        placed = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies")
+        placed = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl")
         self.filled = self._place(placed, hours=16, start=-5, end=50)
 
-        ended = Colleague.objects.create(name="Eva Eind", email="eva@rijksoverheid.nl", source="wies")
+        ended = Colleague.objects.create(name="Eva Eind", email="eva@rijksoverheid.nl")
         self.hidden = self._place(ended, hours=24, start=-100, end=-10)
 
         self.vacancy = Service.objects.create(
@@ -553,7 +549,7 @@ class AanvraagFlexiblePeriodTest(TestCase):
         assert not self.assignment.services.exists()
 
     def test_filling_an_aanvraag_drops_per_direct_and_the_duration(self):
-        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies")
+        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl")
         service = Service.objects.create(
             assignment=self.assignment,
             skill=self.skill,
@@ -699,7 +695,7 @@ class LeavingAnAanvraagTest(TestCase):
         return path, self.client.get(path, headers=HX)
 
     def test_filling_returns_to_the_opdracht_panel(self):
-        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies")
+        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl")
 
         response = self.client.post(
             reverse("assignment-member-edit", args=[self.assignment.public_id]),
@@ -755,7 +751,7 @@ class FillingAanvraagTakenTest(TestCase):
         self.client.force_login(self.bdm)
 
     def test_taken_take_up_to_500_characters(self):
-        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies")
+        consultant = Colleague.objects.create(name="Anke Jacobs", email="anke@rijksoverheid.nl")
         url = reverse("assignment-member-edit", args=[self.assignment.public_id])
         fields = {
             "skill": str(self.skill.public_id),

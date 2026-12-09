@@ -78,7 +78,7 @@ class LiveAnnounceTest(TestCase):
         self.assertContains(response, 'data-announce="Er zijn nu geen aanvragen"')
 
     def test_home_announces_colleagues_by_default(self):
-        colleague = Colleague.objects.create(name="Collega", email="collega@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="Collega", email="collega@rijksoverheid.nl")
         Placement.objects.create(colleague=colleague, service=self._open_assignment(), source="wies")
         response = self.client.get(reverse("home"), **HX)
         assert response.status_code == 200
@@ -91,7 +91,7 @@ class LiveAnnounceTest(TestCase):
         self.assertContains(response, 'data-announce="1 collega"')
 
     def test_opdracht_view_announces_a_single_opdracht_in_singular(self):
-        colleague = Colleague.objects.create(name="Collega", email="collega@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="Collega", email="collega@rijksoverheid.nl")
         Placement.objects.create(colleague=colleague, service=self._open_assignment(), source="wies")
         response = self.client.get(reverse("home"), {"weergave": "opdracht"}, **HX)
         self.assertContains(response, 'data-announce="1 opdracht"')

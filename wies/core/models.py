@@ -164,9 +164,6 @@ class Colleague(models.Model):
     suborganization = models.ForeignKey(
         "Suborganization", on_delete=models.SET_NULL, null=True, blank=True, related_name="colleagues"
     )
-    source = models.CharField(max_length=10, choices=SOURCE_CHOICES)
-    source_id = models.CharField(blank=True)
-    source_url = models.URLField(blank=True)
     # placements via reversed relation
 
     # Display preference for the NLDD components: rendered server-side as
@@ -181,7 +178,7 @@ class Colleague(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(Lower("email"), "source", name="unique_colleague_email_source_ci"),
+            models.UniqueConstraint(Lower("email"), name="unique_colleague_email_ci"),
         ]
 
     def __str__(self):

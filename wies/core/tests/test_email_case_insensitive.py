@@ -43,7 +43,7 @@ class LoginSignalCaseInsensitiveTest(TestCase):
     def test_signal_reuses_colleague_with_different_case(self):
         # Pre-existing Colleague (lowercased email) and a User with mixed-case email.
         # Exercise the signal directly via user_logged_in.
-        colleague = Colleague.objects.create(name="Existing", email="jane.doe@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="Existing", email="jane.doe@rijksoverheid.nl")
         user = User.objects.create_user(email="Jane.Doe@rijksoverheid.nl", first_name="Jane", last_name="Doe")
 
         user_logged_in.send(sender=User, request=None, user=user)
@@ -52,6 +52,24 @@ class LoginSignalCaseInsensitiveTest(TestCase):
         assert colleague.user == user
         # No duplicate Colleague was created
         assert Colleague.objects.filter(email__iexact="jane.doe@rijksoverheid.nl").count() == 1
+
+    def test_second_login_creates_no_new_colleague(self):
+        user = User.objects.create_user(email="new@rijksoverheid.nl", first_name="New", last_name="User")
+
+        user_logged_in.send(sender=User, request=None, user=user)
+        user_logged_in.send(sender=User, request=None, user=user)
+
+        assert Colleague.objects.filter(email__iexact="new@rijksoverheid.nl").count() == 1
+        assert Colleague.objects.get(email="new@rijksoverheid.nl").user == user
+
+
+class ColleagueEmailConstraintTest(TestCase):
+    """One colleague per email, case-insensitive: a colleague is one person."""
+
+    def test_db_rejects_second_colleague_with_same_email_in_other_case(self):
+        Colleague.objects.create(name="A", email="dup@rijksoverheid.nl")
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Colleague.objects.create(name="B", email="DUP@rijksoverheid.nl")
 
 
 class PlacementCSVCaseInsensitiveTest(TestCase):
@@ -64,7 +82,7 @@ class PlacementCSVCaseInsensitiveTest(TestCase):
     )
 
     def test_reuses_owner_with_different_case(self):
-        Colleague.objects.create(name="Existing Owner", email="owner@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(name="Existing Owner", email="owner@rijksoverheid.nl")
 
         csv_content = (
             f"{self.HEADER}\n"
@@ -77,7 +95,7 @@ class PlacementCSVCaseInsensitiveTest(TestCase):
         assert Colleague.objects.filter(email__iexact="owner@rijksoverheid.nl").count() == 1
 
     def test_reuses_placement_colleague_with_different_case(self):
-        Colleague.objects.create(name="Existing John", email="john@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(name="Existing John", email="john@rijksoverheid.nl")
 
         csv_content = (
             f"{self.HEADER}\n"

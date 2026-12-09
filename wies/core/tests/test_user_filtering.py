@@ -37,7 +37,6 @@ class UserFilterFixture:
             user=u,
             name="Cor Consultant",
             email="c@rijksoverheid.nl",
-            source="wies",
             suborganization=self.suborganization,
         )
 
@@ -84,9 +83,7 @@ class UserFilterRenderTest(UserFilterFixture, TestCase):
         for i in range(6):
             s = Suborganization.objects.create(name=f"Extra Merk {i}")
             u = User.objects.create_user(email=f"x{i}@rijksoverheid.nl", first_name=f"X{i}", last_name="Test")
-            Colleague.objects.create(
-                user=u, name=f"X{i} Test", email=f"x{i}@rijksoverheid.nl", source="wies", suborganization=s
-            )
+            Colleague.objects.create(user=u, name=f"X{i} Test", email=f"x{i}@rijksoverheid.nl", suborganization=s)
         self.client.force_login(self.admin)
         html = self.client.get(reverse("admin-users")).content.decode()
         # Shared filter_sidebar pattern: top 3 plus a "Meer..." row.

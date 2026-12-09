@@ -52,7 +52,7 @@ def _consultant(name, email, **kwargs):
     appears on the Bezetting page. Requires setup_roles() to have run."""
     user = User.objects.create(email=email)
     user.groups.add(Group.objects.get(name=ROLE_CONSULTANT))
-    return Colleague.objects.create(name=name, email=email, source="wies", user=user, **kwargs)
+    return Colleague.objects.create(name=name, email=email, user=user, **kwargs)
 
 
 def _placement(colleague, name, start, end, role=None):

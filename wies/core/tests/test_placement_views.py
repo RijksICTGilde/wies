@@ -251,7 +251,6 @@ class PlacementListHistoricalFilterTest(TestCase):
         self.colleague = Colleague.objects.create(
             name="Test Colleague",
             email="colleague@rijksoverheid.nl",
-            source="wies",
         )
 
         # Create test skill
@@ -430,20 +429,18 @@ class AssignmentServicesDisplayVisibilityTest(TestCase):
 
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_bob = User.objects.create_user(email="bob@rijksoverheid.nl")
-        self.colleague_bob = Colleague.objects.create(
-            name="Bob", email="bob@rijksoverheid.nl", source="wies", user=self.user_bob
-        )
+        self.colleague_bob = Colleague.objects.create(name="Bob", email="bob@rijksoverheid.nl", user=self.user_bob)
         self.user_unrelated = User.objects.create_user(email="unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
-            name="Unrelated", email="unrelated@rijksoverheid.nl", source="wies", user=self.user_unrelated
+            name="Unrelated", email="unrelated@rijksoverheid.nl", user=self.user_unrelated
         )
         # A Business Manager who is neither the placed colleague nor the owner.
         self.user_bdm = User.objects.create_user(email="business_manager@rijksoverheid.nl")
         self.colleague_bdm = Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=self.user_bdm
+            name="Bm", email="business_manager@rijksoverheid.nl", user=self.user_bdm
         )
         grant_business_manager(self.user_bdm)
 
@@ -578,20 +575,18 @@ class AssignmentServicesFutureAndCountTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_bob = User.objects.create_user(email="bob@rijksoverheid.nl")
-        self.colleague_bob = Colleague.objects.create(
-            name="Bob", email="bob@rijksoverheid.nl", source="wies", user=self.user_bob
-        )
+        self.colleague_bob = Colleague.objects.create(name="Bob", email="bob@rijksoverheid.nl", user=self.user_bob)
         self.user_unrelated = User.objects.create_user(email="unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
-            name="Unrelated", email="unrelated@rijksoverheid.nl", source="wies", user=self.user_unrelated
+            name="Unrelated", email="unrelated@rijksoverheid.nl", user=self.user_unrelated
         )
         # A Business Manager who is neither placed nor the owner.
         self.user_bdm = User.objects.create_user(email="business_manager@rijksoverheid.nl")
         self.colleague_bdm = Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=self.user_bdm
+            name="Bm", email="business_manager@rijksoverheid.nl", user=self.user_bdm
         )
         grant_business_manager(self.user_bdm)
 
@@ -690,20 +685,18 @@ class PlacementPanelVisibilityTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_bob = User.objects.create_user(email="bob@rijksoverheid.nl")
-        self.colleague_bob = Colleague.objects.create(
-            name="Bob", email="bob@rijksoverheid.nl", source="wies", user=self.user_bob
-        )
+        self.colleague_bob = Colleague.objects.create(name="Bob", email="bob@rijksoverheid.nl", user=self.user_bob)
         self.user_unrelated = User.objects.create_user(email="unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
-            name="Unrelated", email="unrelated@rijksoverheid.nl", source="wies", user=self.user_unrelated
+            name="Unrelated", email="unrelated@rijksoverheid.nl", user=self.user_unrelated
         )
         # A Business Manager who is neither placed nor the owner.
         self.user_bdm = User.objects.create_user(email="business_manager@rijksoverheid.nl")
         self.colleague_bdm = Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=self.user_bdm
+            name="Bm", email="business_manager@rijksoverheid.nl", user=self.user_bdm
         )
         grant_business_manager(self.user_bdm)
 
@@ -804,14 +797,12 @@ class OwnRoleSheetPermissionTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = grant_consultant(User.objects.create_user(email="alice@rijksoverheid.nl"))
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_bob = User.objects.create_user(email="bob@rijksoverheid.nl")
-        self.colleague_bob = Colleague.objects.create(
-            name="Bob", email="bob@rijksoverheid.nl", source="wies", user=self.user_bob
-        )
+        self.colleague_bob = Colleague.objects.create(name="Bob", email="bob@rijksoverheid.nl", user=self.user_bob)
         self.user_carol = User.objects.create_user(email="carol@rijksoverheid.nl")
-        Colleague.objects.create(name="Carol", email="carol@rijksoverheid.nl", source="wies", user=self.user_carol)
+        Colleague.objects.create(name="Carol", email="carol@rijksoverheid.nl", user=self.user_carol)
 
     def _placement(self, *, owner):
         assignment = Assignment.objects.create(name="Test", source="wies", owner=owner)
@@ -923,16 +914,16 @@ class ColleagueProfileFutureVisibilityTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_unrelated = User.objects.create_user(email="unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
-            name="Unrelated", email="unrelated@rijksoverheid.nl", source="wies", user=self.user_unrelated
+            name="Unrelated", email="unrelated@rijksoverheid.nl", user=self.user_unrelated
         )
         # A Business Manager who is neither placed nor the owner.
         self.user_bdm = User.objects.create_user(email="business_manager@rijksoverheid.nl")
         self.colleague_bdm = Colleague.objects.create(
-            name="Bm", email="business_manager@rijksoverheid.nl", source="wies", user=self.user_bdm
+            name="Bm", email="business_manager@rijksoverheid.nl", user=self.user_bdm
         )
         grant_business_manager(self.user_bdm)
 
@@ -1072,15 +1063,13 @@ class PlacementListFutureVisibilityTest(TestCase):
         self.skill = Skill.objects.create(name="Python Developer")
         self.user_alice = User.objects.create_user(email="alice@rijksoverheid.nl")
         self.colleague_alice = Colleague.objects.create(
-            name="Alice", email="alice@rijksoverheid.nl", source="wies", user=self.user_alice
+            name="Alice", email="alice@rijksoverheid.nl", user=self.user_alice
         )
         self.user_bob = User.objects.create_user(email="bob@rijksoverheid.nl")
-        self.colleague_bob = Colleague.objects.create(
-            name="Bob", email="bob@rijksoverheid.nl", source="wies", user=self.user_bob
-        )
+        self.colleague_bob = Colleague.objects.create(name="Bob", email="bob@rijksoverheid.nl", user=self.user_bob)
         self.user_unrelated = User.objects.create_user(email="unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
-            name="Unrelated", email="unrelated@rijksoverheid.nl", source="wies", user=self.user_unrelated
+            name="Unrelated", email="unrelated@rijksoverheid.nl", user=self.user_unrelated
         )
 
     def _future_placement(self, owner):
@@ -1146,7 +1135,7 @@ class ServicesInitialQueryCountTest(TestCase):
     """_services_initial must not run a query per service (N+1)."""
 
     def setUp(self):
-        self._colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl", source="wies")
+        self._colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl")
 
     def _assignment_with_services(self, count):
         skill = Skill.objects.create(name=f"Skill-{count}")
@@ -1188,7 +1177,6 @@ class ColleagueAssignmentsHistoricalFilterTest(TestCase):
         self.colleague = Colleague.objects.create(
             name="Test Colleague",
             email="colleague@rijksoverheid.nl",
-            source="wies",
         )
 
         # Create test skill
@@ -1311,21 +1299,18 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         self.colleague_alice = Colleague.objects.create(
             name="Alice",
             email="cp_alice@rijksoverheid.nl",
-            source="wies",
             user=self.user_alice,
         )
         self.user_bob = User.objects.create_user(email="cp_bob@rijksoverheid.nl")
         self.colleague_bob = Colleague.objects.create(
             name="Bob",
             email="cp_bob@rijksoverheid.nl",
-            source="wies",
             user=self.user_bob,
         )
         self.user_unrelated = User.objects.create_user(email="cp_unrelated@rijksoverheid.nl")
         self.colleague_unrelated = Colleague.objects.create(
             name="Unrelated",
             email="cp_unrelated@rijksoverheid.nl",
-            source="wies",
             user=self.user_unrelated,
         )
         # A Business Manager (Business Manager role): neither placed nor the owner.
@@ -1333,7 +1318,6 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         self.colleague_bdm = Colleague.objects.create(
             name="Bm",
             email="cp_bdm@rijksoverheid.nl",
-            source="wies",
             user=self.user_bdm,
         )
         grant_business_manager(self.user_bdm)
@@ -1736,7 +1720,6 @@ class PlacementOrganizationFilterTest(TestCase):
         colleague = Colleague.objects.create(
             name=f"Colleague {org.name}{suffix}",
             email=f"c-{org.id}-{suffix}@rijksoverheid.nl",
-            source="wies",
         )
         assignment = Assignment.objects.create(
             name=f"Assignment {org.name}{suffix}",
@@ -1861,7 +1844,7 @@ class PlacementOrganizationFilterTest(TestCase):
 
         p_correct = self._create_placement_for_org(self.ministry)  # skill=self.skill
         # Create a placement for ministry but with other_skill
-        colleague2 = Colleague.objects.create(name="C2", email="c2@rijksoverheid.nl", source="wies")
+        colleague2 = Colleague.objects.create(name="C2", email="c2@rijksoverheid.nl")
         assignment2 = Assignment.objects.create(
             name="Assignment2",
             source="wies",
@@ -1900,7 +1883,6 @@ class OrgFilterCountCrossFilterTest(TestCase):
         colleague = Colleague.objects.create(
             name=f"C {org.name}{suffix}",
             email=f"c-{org.id}-{skill.id}-{suffix}@rijksoverheid.nl",
-            source="wies",
         )
         assignment = Assignment.objects.create(
             name=f"A {org.name}{suffix}",
@@ -1980,7 +1962,6 @@ class PlacementSearchTest(TestCase):
         colleague = Colleague.objects.create(
             name=colleague_name,
             email=f"{colleague_name.replace(' ', '')}@rijksoverheid.nl",
-            source="wies",
         )
         assignment = Assignment.objects.create(
             name=assignment_name,
@@ -2046,7 +2027,6 @@ class PlacementLooptAfFilterTest(TestCase):
         colleague = Colleague.objects.create(
             name=f"Colleague {self.colleague_counter}",
             email=f"c{self.colleague_counter}@rijksoverheid.nl",
-            source="wies",
         )
         assignment = Assignment.objects.create(
             name=f"Assignment ending {end_date}",
@@ -2147,7 +2127,7 @@ class ClientModalTest(TestCase):
 
         # Create a placement for org_with_placements
         skill = Skill.objects.create(name="TestSkill")
-        colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl", source="wies")
+        colleague = Colleague.objects.create(name="C", email="c@rijksoverheid.nl")
         assignment = Assignment.objects.create(
             name="A", source="wies", start_date=date(2025, 1, 1), end_date=date(2030, 1, 1)
         )
@@ -2582,14 +2562,12 @@ class ClientModalPlacementCountVisibilityTest(TestCase):
         self.unrelated_user = User.objects.create_user(email="other@rijksoverheid.nl", first_name="U", last_name="n")
 
         self.owner_colleague = Colleague.objects.create(
-            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl", source="wies"
+            user=self.owner_user, name="Owner Colleague", email="owner@rijksoverheid.nl"
         )
         self.placed_colleague = Colleague.objects.create(
-            user=self.placed_user, name="Placed Colleague", email="placed@rijksoverheid.nl", source="wies"
+            user=self.placed_user, name="Placed Colleague", email="placed@rijksoverheid.nl"
         )
-        Colleague.objects.create(
-            user=self.unrelated_user, name="Unrelated Colleague", email="other@rijksoverheid.nl", source="wies"
-        )
+        Colleague.objects.create(user=self.unrelated_user, name="Unrelated Colleague", email="other@rijksoverheid.nl")
 
         self.org = OrganizationUnit.objects.create(name="ZZZ Geheime Opdrachtgever", label="ZZZ Geheime Opdrachtgever")
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner_colleague, source="wies")
@@ -2836,17 +2814,11 @@ class PanelTeamPrivacyEndToEndTest(TestCase):
 
         # The outsider: an authenticated colleague neither placed nor owning.
         self.user_outsider = User.objects.create_user(email="outsider@rijksoverheid.nl")
-        Colleague.objects.create(
-            name="Outsider", email="outsider@rijksoverheid.nl", source="wies", user=self.user_outsider
-        )
-        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl", source="wies")
+        Colleague.objects.create(name="Outsider", email="outsider@rijksoverheid.nl", user=self.user_outsider)
+        self.owner = Colleague.objects.create(name="Owner", email="owner@rijksoverheid.nl")
 
-        self.active_member = Colleague.objects.create(
-            name="Active Member", email="active@rijksoverheid.nl", source="wies"
-        )
-        self.hidden_member = Colleague.objects.create(
-            name="Hidden Member", email="hidden@rijksoverheid.nl", source="wies"
-        )
+        self.active_member = Colleague.objects.create(name="Active Member", email="active@rijksoverheid.nl")
+        self.hidden_member = Colleague.objects.create(name="Hidden Member", email="hidden@rijksoverheid.nl")
 
         today = timezone.now().date()
         self.assignment = Assignment.objects.create(name="DTC4NL", owner=self.owner, source="wies")

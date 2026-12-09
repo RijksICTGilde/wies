@@ -78,7 +78,7 @@ class AanvraagListViewTest(TestCase):
             status="OPEN",
             source="wies",
         )
-        colleague = Colleague.objects.create(name="Test Colleague", email="col@test.nl", source="wies")
+        colleague = Colleague.objects.create(name="Test Colleague", email="col@test.nl")
         Placement.objects.create(colleague=colleague, service=filled_service, source="wies")
 
     def test_login_required(self):
@@ -213,7 +213,7 @@ class AanvraagListViewTest(TestCase):
         filled_svc = Service.objects.create(
             assignment=mix_assignment, description="Filled", skill=self.skill, status="OPEN", source="wies"
         )
-        colleague = Colleague.objects.create(name="Mix Col", email="mix@test.nl", source="wies")
+        colleague = Colleague.objects.create(name="Mix Col", email="mix@test.nl")
         Placement.objects.create(colleague=colleague, service=filled_svc, source="wies")
         Service.objects.create(
             assignment=mix_assignment, description="Unfilled", skill=self.skill2, status="OPEN", source="wies"
@@ -336,7 +336,7 @@ class AanvraagListViewTest(TestCase):
         filled_svc = Service.objects.create(
             assignment=assignment, description="filled", skill=self.skill, status="OPEN", source="wies"
         )
-        colleague = Colleague.objects.create(name="Col", email="mix-col@test.nl", source="wies")
+        colleague = Colleague.objects.create(name="Col", email="mix-col@test.nl")
         Placement.objects.create(colleague=colleague, service=filled_svc, source="wies")
         # CONCEPT, so also not selectable.
         Service.objects.create(
@@ -471,7 +471,7 @@ class AanvraagListViewTest(TestCase):
         filled_svc = Service.objects.create(
             assignment=mix_assignment, description="Filled", skill=self.skill, status="OPEN", source="wies"
         )
-        colleague = Colleague.objects.create(name="Col", email="col2@test.nl", source="wies")
+        colleague = Colleague.objects.create(name="Col", email="col2@test.nl")
         Placement.objects.create(colleague=colleague, service=filled_svc, source="wies")
         Service.objects.create(
             assignment=mix_assignment, description="Unfilled", skill=self.skill2, status="OPEN", source="wies"
@@ -522,7 +522,7 @@ class AanvraagListViewTest(TestCase):
         assignment = Assignment.objects.create(name="Gemengde Opdracht", source="wies")
         open_service = self._aanvraag(assignment, self.skill)
         filled = self._aanvraag(assignment, self.skill2)
-        colleague = Colleague.objects.create(name="Bezet", email="bezet@test.nl", source="wies")
+        colleague = Colleague.objects.create(name="Bezet", email="bezet@test.nl")
         Placement.objects.create(colleague=colleague, service=filled, source="wies")
         concept = Service.objects.create(
             assignment=assignment, description="", skill=self.skill2, status="CONCEPT", source="wies"

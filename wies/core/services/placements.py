@@ -154,7 +154,6 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
                         owner = Colleague.objects.create(
                             name=row["assignment_owner"],
                             email=assignment_owner_email,
-                            source="wies",
                             suborganization=owner_suborg,
                         )
                         colleagues_created += 1
@@ -227,7 +226,6 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
                         colleague = Colleague.objects.create(
                             name=row["placement_colleague_name"],
                             email=colleague_email,
-                            source="wies",
                             suborganization=colleague_suborg,
                         )
                         colleagues_created += 1

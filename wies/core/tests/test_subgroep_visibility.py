@@ -21,9 +21,7 @@ class SubgroepVisibilityTest(TestCase):
         self.data = Label.objects.create(name="Datawarehousing", category=self.expertise)
 
         self.user = User.objects.create_user(email="anke@rijksoverheid.nl", first_name="Anke", last_name="Jacobs")
-        self.colleague = Colleague.objects.create(
-            user=self.user, name="Anke Jacobs", email="anke@rijksoverheid.nl", source="wies"
-        )
+        self.colleague = Colleague.objects.create(user=self.user, name="Anke Jacobs", email="anke@rijksoverheid.nl")
         self.colleague.labels.add(self.ict, self.data)
         self.client = Client()
         self.client.force_login(self.user)
