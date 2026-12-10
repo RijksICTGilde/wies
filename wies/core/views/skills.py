@@ -40,7 +40,9 @@ def skill_admin(request):
     context = {
         "skills": rows,
         "search": search,
-        "search_status": count_label(page.paginator.count, "rol gevonden", "rollen gevonden") if search else "",
+        "search_status": (
+            count_label(page.paginator.count, "opdrachtrol gevonden", "opdrachtrollen gevonden") if search else ""
+        ),
         "next_page_url": (
             rebuild_url("", request.GET, **{PAGE_PARAM: page.next_page_number()}) if page.has_next() else None
         ),
@@ -164,7 +166,7 @@ def skill_merge(request, public_id):
             f"Alle plaatsingen en aanvragen met de rol '{source.name}' krijgen de rol die je kiest, "
             f"ook afgelopen plaatsingen. Daarna verdwijnt '{source.name}'."
         ),
-        button_label="Samenvoegen",
+        button_label="Voeg rollen samen",
         post_url=reverse("skill-merge", kwargs={"public_id": public_id}),
     )
 
@@ -180,13 +182,17 @@ def skill_delete(request, public_id):
     post_url = reverse("skill-delete", kwargs={"public_id": public_id})
 
     if skill.service_count:
+        usage = usage_text(skill)
         return _replace_sheet(
             request,
             skill,
             done_text=f'Rol "{skill.name}" is verwijderd en vervangen door',
             title=f"{skill.name} verwijderen",
-            intro=f"{usage_text(skill)}. Kies welke rol hiervoor in de plaats komt, ook op afgelopen plaatsingen.",
-            button_label="Verwijderen en vervangen",
+            intro=(
+                f'De rol "{skill.name}" wordt nog gebruikt: {usage[0].lower()}{usage[1:]}. '
+                "Kies de rol die daarvoor in de plaats komt."
+            ),
+            button_label="Vervang en verwijder rol",
             post_url=post_url,
             destructive=True,
         )
@@ -201,8 +207,8 @@ def skill_delete(request, public_id):
         {
             "dialog_text": f"Rol verwijderen: {skill.name}?",
             "dialog_supporting": "Deze rol wordt nergens gebruikt.",
-            "confirm_label": "Verwijderen",
-            "cancel_label": "Annuleren",
+            "confirm_label": "Verwijder rol",
+            "cancel_label": "Behoud rol",
             "form_post_url": post_url,
         },
     )

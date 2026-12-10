@@ -14,7 +14,7 @@
   </nldd-title>
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>
   <p>
-    De rollen die consultants op een opdracht hebben. Hier voeg je rollen toe, hernoem je ze, voeg je ze samen of verwijder je ze. Dat geldt voor alle plaatsingen en aanvragen, ook afgelopen. Business Managers kunnen bij het toekennen ook zelf een nieuwe rol aanmaken.
+    De rollen die een collega op een opdracht kan hebben. Hier voeg je rollen toe, hernoem je ze, voeg je ze samen of verwijder je ze. Dat geldt voor alle plaatsingen en aanvragen, ook afgelopen. Business Managers kunnen bij het toekennen ook zelf een nieuwe rol aanmaken.
   </p>
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>
   <nldd-toolbar accessible-label="Opdrachtrollen">
@@ -24,11 +24,11 @@
   </nldd-search-field>
   </nldd-toolbar-item>
   <nldd-toolbar-item slot="end">
-  <nldd-button start-icon="plus" text="Nieuwe rol" hx-get="{{ url('skill-create') }}" hx-target="#skillFormModal" hx-swap="innerHTML">
+  <nldd-button start-icon="plus" text="Rol toevoegen" hx-get="{{ url('skill-create') }}" hx-target="#skillFormModal" hx-swap="innerHTML">
   </nldd-button>
   {# The overflow menu shows a CLONE of this item and reports the choice back as
      select on the original, so htmx listens for that and not for a click. #}
-  <nldd-menu-item slot="overflow" text="Nieuwe rol" icon="plus" hx-get="{{ url('skill-create') }}" hx-trigger="select" hx-target="#skillFormModal" hx-swap="innerHTML"></nldd-menu-item>
+  <nldd-menu-item slot="overflow" text="Rol toevoegen" icon="plus" hx-get="{{ url('skill-create') }}" hx-trigger="select" hx-target="#skillFormModal" hx-swap="innerHTML"></nldd-menu-item>
   </nldd-toolbar-item>
   </nldd-toolbar>
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>

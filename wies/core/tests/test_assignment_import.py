@@ -889,7 +889,7 @@ class ImportViewTest(ImportTestCase):
         assert "Opdrachten: <strong>1</strong> nieuw</li>" in first
         assert "Aanvragen: niets gewijzigd" in first
         assert "bijgewerkt" not in first
-        assert "<strong>1</strong> nieuwe rolnaam aangemaakt" in first
+        assert "<strong>1</strong> nieuwe opdrachtrol aangemaakt" in first
         assert "<strong>2</strong> nieuwe gebruikers aangemaakt" in first
 
         again = self.upload(_csv({}).encode()).content.decode()

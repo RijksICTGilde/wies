@@ -67,13 +67,13 @@ class SkillAdminTest(TestCase):
         assert "<html" not in content
         assert "Ontwikkelaar" in content
         assert "Developer" not in content
-        assert "1 rol gevonden" in content
+        assert "1 opdrachtrol gevonden" in content
 
     def test_search_without_match_says_so(self):
         response = self.client.get(reverse("skill-admin"), {"zoek": "zzz"}, headers={"HX-Request": "true"})
         content = response.content.decode()
-        assert "Geen rollen gevonden." in content
-        assert "0 rollen gevonden" in content
+        assert "Geen opdrachtrollen gevonden." in content
+        assert "0 opdrachtrollen gevonden" in content
 
     def test_long_list_comes_a_page_at_a_time(self):
         Skill.objects.bulk_create(Skill(name=f"Rol {i:03}") for i in range(SKILLS_PER_PAGE))
@@ -242,6 +242,7 @@ class SkillAdminTest(TestCase):
     def test_merge_field_is_named_as_shown(self):
         content = self.client.get(self._url("skill-merge", self.developer)).content.decode()
         assert 'accessible-label="Samenvoegen met"' in content
+        assert "Voeg rollen samen" in content
         assert "Vervangende rol" not in content
 
     def test_merge_without_target_is_refused(self):
@@ -262,7 +263,10 @@ class SkillAdminTest(TestCase):
 
     def test_delete_unused_asks_confirmation_and_deletes(self):
         response = self.client.get(self._url("skill-delete", self.unused))
-        assert "nldd-modal-dialog" in response.content.decode()
+        content = response.content.decode()
+        assert "nldd-modal-dialog" in content
+        assert 'text="Verwijder rol"' in content
+        assert "Behoud rol" in content
         response = self.client.post(self._url("skill-delete", self.unused))
         assert response["HX-Redirect"] == reverse("skill-admin")
         assert not Skill.objects.filter(pk=self.unused.pk).exists()
@@ -272,6 +276,8 @@ class SkillAdminTest(TestCase):
         content = response.content.decode()
         assert "nldd-sheet" in content
         assert "Vervangende rol" in content
+        assert "De rol &#34;Developer&#34; wordt nog gebruikt: 1 plaatsing · 1 aanvraag." in content
+        assert "Vervang en verwijder rol" in content
 
         response = self.client.post(self._url("skill-delete", self.developer))
         assert "HX-Redirect" not in response
