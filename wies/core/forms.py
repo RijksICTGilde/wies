@@ -250,6 +250,13 @@ class SkillNameForm(NlddFormMixin, forms.ModelForm):
         model = Skill
         fields = ["name"]
         labels = {"name": "Naam"}
+        help_texts = {"name": "Maximaal 30 tekens"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The browser would cut a longer name off silently; the server refuses
+        # it instead, so the user sees why.
+        self.fields["name"].widget.attrs.pop("maxlength", None)
 
     def clean_name(self):
         new_name = self.cleaned_data["name"]
@@ -278,6 +285,9 @@ class SkillReplaceForm(NlddFormMixin, forms.Form):
         self.fields["target"].queryset = Skill.objects.exclude(pk=source.pk)
         if label:
             self.fields["target"].label = label
+            # The mixin derived the accessible name from the class label during
+            # super().__init__(); keep it in step with the visible one.
+            self.fields["target"].widget.attrs["accessible-label"] = label
 
 
 class RoleChoiceIterator(forms.models.ModelChoiceIterator):

@@ -150,6 +150,18 @@ class SkillAdminTest(TestCase):
         assert "HX-Redirect" not in response
         assert Skill.objects.count() == count
 
+    def test_name_field_shows_the_limit_and_does_not_cut_off(self):
+        content = self.client.get(reverse("skill-create")).content.decode()
+        assert "Maximaal 30 tekens" in content
+        assert "maxlength" not in content
+
+    def test_create_too_long_name_is_refused(self):
+        count = Skill.objects.count()
+        response = self.client.post(reverse("skill-create"), {"name": "Senior Product Owner Data en AI Platform"})
+        assert "HX-Redirect" not in response
+        assert "niet meer dan 30 tekens" in response.content.decode()
+        assert Skill.objects.count() == count
+
     # --- rename -------------------------------------------------------------
 
     def test_rename(self):
@@ -226,6 +238,11 @@ class SkillAdminTest(TestCase):
         for name in ("skill-rename", "skill-merge", "skill-delete"):
             with self.subTest(view=name):
                 assert self.client.put(self._url(name, self.developer)).status_code == 405
+
+    def test_merge_field_is_named_as_shown(self):
+        content = self.client.get(self._url("skill-merge", self.developer)).content.decode()
+        assert 'accessible-label="Samenvoegen met"' in content
+        assert "Vervangende rol" not in content
 
     def test_merge_without_target_is_refused(self):
         response = self.client.post(self._url("skill-merge", self.developer), {"target": ""})
