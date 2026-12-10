@@ -1,0 +1,128 @@
+{# The organisatie weergave: colleagues in the org tree of their opdrachtgever,
+   pruned to the units where someone is placed. With several organisations it
+   shows how ODI is spread over them: one tile per organisation, larger as more
+   colleagues work there, grouped per type (h2). A tile sets the opdrachtgever
+   filter, which leaves one organisation: then a ministry is an h2, its
+   directoraten-generaal are cards (h3) and the units below those blocks. Same id as the card grid, so the OOB swap replaces either. #}
+{% macro count_text(node) -%}
+  {{ node.colleague_count }} {{ 'collega' if node.colleague_count == 1 else "collega's" }}
+{%- endmacro %}
+{# Avatars only. Each avatar is the link itself and shows the name as a
+   tooltip on hover and on keyboard focus; the role rides along in the
+   accessible name. Not nldd-avatar-group: it overlaps the avatars, which
+   clips initials. #}
+{% macro avatar(member) %}
+  {# djlint:off T028 #}
+  <nldd-avatar size="32" name="{{ member.name }}" accessible-label="{{ member.name }}{% if member.roles %}, {{ member.roles|join(', ') }}{% endif %}" tooltip-timing="instant" href="{{ member.panel_url }}" hx-get="{{ member.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML"></nldd-avatar>
+  {# djlint:on #}
+{% endmacro %}
+{# Decorative: the name stands beside it. Without initials it shows the
+   building icon. #}
+{% macro org_avatar(node, size) %}
+  <nldd-avatar type="organization" size="{{ size }}" {% if node.avatar_initials %}initials="{{ node.avatar_initials }}"{% endif %} decorative></nldd-avatar>
+{% endmacro %}
+{% macro member_list(members) %}
+  {% if members %}
+    <nldd-container layout="wrap" gap="4" padding-top="8">
+    {% for member in members %}{{ avatar(member) }}{% endfor %}
+    </nldd-container>
+  {% endif %}
+{% endmacro %}
+{# h5 and deeper, inside a block: a nesting line instead of another box, so
+   the boxes do not stack up. h6 is the floor. #}
+{% macro subunits(node, level) %}
+  {% for child in node.children %}
+    <div class="wies-organogram__unit">
+      <nldd-title size="6" supporting-text="{{ count_text(child) }}">
+      <h{{ level }}>{{ child.name }}</h{{ level }}>
+      </nldd-title>
+      {{ member_list(child.members) }}
+      {{ subunits(child, [level + 1, 6]|min) }}
+    </div>
+  {% endfor %}
+{% endmacro %}
+{# The units right under a directoraat-generaal (h4): each its own block, so a
+   long DG reads as separate directies rather than one list. #}
+{% macro blocks(node) %}
+  {% if node.children %}
+    <nldd-container layout="stack" gap="8" padding-top="12">
+    {% for child in node.children %}
+      <nldd-card background="base">
+      <nldd-container padding="12">
+      <nldd-title size="6" supporting-text="{{ count_text(child) }}">
+      <h4>{{ child.name }}</h4>
+      </nldd-title>
+      {{ member_list(child.members) }}
+      {{ subunits(child, 5) }}
+      </nldd-container>
+      </nldd-card>
+    {% endfor %}
+    </nldd-container>
+  {% endif %}
+{% endmacro %}
+<div id="placement-list"
+     class="wies-organogram"
+     data-announce="{{ org_colleague_count }} {{ 'collega' if org_colleague_count == 1 else "collega's" }}"
+     {% if request.headers.get("HX-Request") %}hx-swap-oob="outerHTML"{% endif %}>
+  {% for section in org_sections %}
+    <div class="wies-organogram__root">
+      {# djlint:off T028 #}
+      <nldd-title size="5" supporting-text="{{ count_text(section) }} · {{ (section.colleague_count * 100 / org_colleague_count)|round|int }}%">
+      {# djlint:on #}
+      <h2>{{ section.label }}</h2>
+      </nldd-title>
+      {# Tile size on one scale for the whole page, so tiles compare across
+         sections. The whole card is the link: nothing else in it is
+         interactive. #}
+      <ul class="wies-tiles">
+        {% for root in section.roots %}
+          {% set label = root.name ~ ", " ~ count_text(root) %}
+          <li class="wies-tiles__tile wies-tiles__tile--{{ root.tile_size }}">
+            <nldd-card background="tinted" accessible-label="{{ label }}" {% if root.unit %}href="{{ url_with_param(request, 'org', root.unit.public_id|string) }}"{% endif %}>
+            <div class="wies-tiles__body">
+              <span class="wies-tiles__name">
+                {% if root.avatar_initials %}{{ org_avatar(root, 24) }}{% endif %}
+                {{ root.name }}
+              </span>
+              <span class="wies-tiles__count">{{ root.colleague_count }}<span class="wies-tiles__unit"> {{ 'collega' if root.colleague_count == 1 else "collega's" }}</span></span>
+            </div>
+            </nldd-card>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% else %}
+    {% for root in org_tree %}
+      <div class="wies-organogram__root">
+        <nldd-container layout="row" gap="16" vertical-alignment="center">
+        {% if root.unit %}{{ org_avatar(root, 48) }}{% endif %}
+        <nldd-title size="4" supporting-text="{{ count_text(root) }}">
+        <h2>{{ root.name }}</h2>
+        </nldd-title>
+        </nldd-container>
+        {{ member_list(root.members) }}
+        {% if root.children %}
+          <nldd-spacer size="16"></nldd-spacer>
+          {# Columns, not nldd-collection: its grid stretches every card to the
+           tallest in the row, and a DG with one name next to one with twenty
+           left mostly empty cards. #}
+          <div class="wies-organogram__branches" role="list">
+            {% for branch in root.children %}
+              <div class="wies-organogram__branch" role="listitem">
+                <nldd-card background="tinted">
+                <nldd-container padding="16">
+                <nldd-title size="5" supporting-text="{{ count_text(branch) }}">
+                <h3>{{ branch.name }}</h3>
+                </nldd-title>
+                {{ member_list(branch.members) }}
+                {{ blocks(branch) }}
+                </nldd-container>
+                </nldd-card>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% endfor %}
+</div>

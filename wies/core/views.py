@@ -161,6 +161,7 @@ from .services.organizations import (
     nested_folder_label,
     org_counts_from_filtered,
 )
+from .services.organogram import build_organogram, group_into_sections
 from .services.placements import (
     create_assignments_from_csv,
     filter_visible_placements,
@@ -1368,6 +1369,7 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
     VIEW_OPTIONS = [
         {"value": "persoon", "label": "Persoon", "icon": "person"},
         {"value": "opdracht", "label": "Opdracht", "icon": "business-suitcase"},
+        {"value": "organisatie", "label": "Organisatie", "icon": "tree-structure"},
     ]
 
     # Pagination runs over these groups, not over placements, so a group never
@@ -1375,6 +1377,7 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
     GROUP_FIELD = {
         "persoon": "colleague_id",
         "opdracht": "service__assignment_id",
+        "organisatie": "colleague_id",
     }
 
     # Sorting on colleague name says nothing in the opdracht view, where one card
@@ -1382,6 +1385,8 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
     SORT_OPTIONS = {
         "persoon": ["name", "-name", "assignment", "-assignment", "end_date", "-end_date"],
         "opdracht": ["assignment", "-assignment", "end_date", "-end_date"],
+        # The tree has its own order; without options the sort control renders empty.
+        "organisatie": [],
     }
     SORT_LABELS = {
         "name": "Naam (A-Z)",
@@ -1395,6 +1400,7 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
     DEFAULT_SORT_LABEL = {
         "persoon": "Startdatum (nieuwste eerst)",
         "opdracht": "Laatst gewijzigd",
+        "organisatie": "",
     }
 
     @property
@@ -1568,6 +1574,10 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
             return Placement.objects.none()
         return self._apply_filters(self._get_base_queryset()).distinct()
 
+    def get_paginate_by(self, queryset):
+        # The tree is one whole: a page boundary would cut a ministry in half.
+        return None if self.active_view == "organisatie" else self.paginate_by
+
     def paginate_queryset(self, queryset, page_size):
         """Paginate on groups (persons or assignments), not on placements.
 
@@ -1718,7 +1728,7 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
         # The template compares against it rather than hardcoding the name, so
         # changing the default does not silently break the hidden field.
         context["default_view"] = self.VIEW_DEFAULT
-        counts = {active_view: context["paginator"].count}
+        counts = {active_view: context["paginator"].count} if context["paginator"] else {}
         filtered = self.get_queryset()
         context["view_options"] = [
             {
@@ -1732,7 +1742,15 @@ class PlacementListView(PublicIdFacetsMixin, ListView):
             for option in self.VIEW_OPTIONS
         ]
         placements = context["object_list"]
-        if active_view == "opdracht":
+        if active_view == "organisatie":
+            context["org_tree"] = build_organogram(
+                placements, lambda colleague: _build_panel_url(self.request, collega=colleague.public_id)
+            )
+            context["org_colleague_count"] = len(set().union(*(root.colleague_ids for root in context["org_tree"])))
+            # More than one organisation: an overview to zoom in from, not every tree at once.
+            if len(context["org_tree"]) > 1:
+                context["org_sections"] = group_into_sections(context["org_tree"])
+        elif active_view == "opdracht":
             context["cards"] = self._assignment_cards(placements)
         else:
             context["cards"] = self._person_cards(placements)

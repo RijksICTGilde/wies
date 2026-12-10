@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- tbd: "Wie zit waar?" gets an Organisatie view: colleagues shown in the org chart of their opdrachtgever
 
 ## 2026-11-11
 

@@ -550,3 +550,116 @@ body
     background-color: Highlight;
   }
 }
+
+/* Organisatie weergave of "Wie zit waar?": one block per ministry, and a
+   nesting line for the units under a directoraat-generaal. */
+.wies-organogram {
+  display: grid;
+  gap: var(--primitives-space-40, 2.5rem);
+}
+.wies-organogram__branches {
+  columns: 260px;
+  column-gap: var(--primitives-space-24, 1.5rem);
+}
+.wies-organogram__branch {
+  break-inside: avoid;
+  margin-block-end: var(--primitives-space-24, 1.5rem);
+}
+/* The overview: one tile per organisation, spanning more grid cells as more
+   colleagues work there; dense flow fills the gaps with the small ones. The
+   spans shrink with the container, which narrows when the filter sidebar is
+   open, so a wide tile never forces a column that is not there. */
+.wies-tiles {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  grid-auto-rows: 7.5rem;
+  grid-auto-flow: dense;
+  gap: var(--primitives-space-12, 0.75rem);
+  margin: var(--primitives-space-12, 0.75rem) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wies-tiles__tile--xl {
+  grid-column: span 3;
+  grid-row: span 2;
+}
+.wies-tiles__tile--lg {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.wies-tiles__tile--md {
+  grid-column: span 2;
+}
+/* Two columns or fewer: a 2×2 tile would take the whole screen, so only the
+   largest keeps its extra height. */
+@container (width < 33rem) {
+  .wies-tiles__tile--xl {
+    grid-column: span 2;
+  }
+  .wies-tiles__tile--lg {
+    grid-row: span 1;
+  }
+}
+@container (width < 21rem) {
+  .wies-tiles__tile {
+    grid-column: span 1;
+  }
+}
+/* nldd-card sizes to its content; in a grid cell of fixed height it has to
+   fill the cell, which the card cannot know. */
+.wies-tiles__tile > nldd-card {
+  height: 100%;
+}
+/* Name at the top, the number at the bottom: a long name is cut at three
+   lines (the card's accessible name keeps it whole) so it never pushes the
+   number out of the tile. */
+.wies-tiles__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--primitives-space-8, 0.5rem);
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--primitives-space-12, 0.75rem);
+}
+.wies-tiles__name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-weight: bold;
+  line-height: 1.25;
+}
+.wies-tiles__name > nldd-avatar {
+  margin-inline-end: var(--primitives-space-4, 0.25rem);
+  vertical-align: middle;
+}
+.wies-tiles__tile--sm .wies-tiles__name {
+  font-size: 0.875rem;
+}
+.wies-tiles__count {
+  font-size: 1.75rem;
+  font-weight: bold;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wies-tiles__tile--md .wies-tiles__count {
+  font-size: 2.5rem;
+}
+.wies-tiles__tile--lg .wies-tiles__count {
+  font-size: 3.5rem;
+}
+.wies-tiles__tile--xl .wies-tiles__count {
+  font-size: 5rem;
+}
+.wies-tiles__unit {
+  font-size: 1rem;
+  font-weight: normal;
+}
+.wies-organogram__unit {
+  margin-block-start: var(--primitives-space-12, 0.75rem);
+  padding-inline-start: var(--primitives-space-12, 0.75rem);
+  border-inline-start: var(--semantics-dividers-thickness, 1px) solid
+    var(--semantics-dividers-color, #ccc);
+}
