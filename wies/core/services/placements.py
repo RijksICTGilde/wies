@@ -1,16 +1,17 @@
-import csv
 import datetime as dt
 import logging
+import zipfile
 from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from wies.core.editables.assignment import AssignmentEditables, sort_organization_rows
 from wies.core.editables.placement import PlacementEditables
@@ -72,7 +73,7 @@ def filter_visible_placements(queryset, today):
     return queryset.filter(started)
 
 
-# The opdracht CSV, by the header the file writes (``opdracht_import_voorbeeld.csv``,
+# The opdracht import file, by the header it writes (``opdracht_import_voorbeeld.xlsx``,
 # ``static/opdracht_import_toelichting.html``). Headers match case-insensitively: the
 # example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
 COL_NAME = "Opdracht - naam"
@@ -86,6 +87,7 @@ COL_CLIENT_2 = "Opdrachtgever 2 URL"
 COL_CLIENT_3 = "Opdrachtgever 3 URL"
 COL_START_DATE = "Opdracht - startdatum"
 COL_END_DATE = "Opdracht - einddatum"
+COL_PROJECT_ID = "Project - id"
 COL_PLACEMENT_ID = "Plaatsing - id"
 COL_SKILL = "Consultant - Rol"
 COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
@@ -93,7 +95,7 @@ COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
 COL_COLLEAGUE_EMAIL = "Consultant - email"
 COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Onderdeel"
 
-ASSIGNMENT_CSV_COLUMNS = (
+ASSIGNMENT_IMPORT_COLUMNS = (
     COL_NAME,
     COL_DESCRIPTION,
     COL_OWNER_FIRST_NAME,
@@ -105,6 +107,7 @@ ASSIGNMENT_CSV_COLUMNS = (
     COL_CLIENT_3,
     COL_START_DATE,
     COL_END_DATE,
+    COL_PROJECT_ID,
     COL_PLACEMENT_ID,
     COL_SKILL,
     COL_COLLEAGUE_FIRST_NAME,
@@ -118,8 +121,10 @@ ERROR_COLUMN = "Fout"
 
 # What the import writes: the OTYS source makes the opdrachten read-only in Wies
 # (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
-# ``source_id`` of the service and its placement. The OTYS API
-# sync (``sync_all_otys_iir_records``) is not scheduled, so nothing else writes it.
+# ``source_id`` of the service and its placement, the project-id in that of the
+# opdracht. The OTYS API sync (``sync_all_otys_iir_records``) is not scheduled, so
+# nothing else writes it; were it to run, its vacancy ids would share the
+# opdracht's ``source_id`` with the project-ids.
 IMPORT_SOURCE = "otys_iir"
 
 # The column limits, from the fields they land in: a longer value would fail the
@@ -147,18 +152,24 @@ class _Row:
     number: int
     raw: dict[str, str]
     errors: list[str] = field(default_factory=list)
+    name: str = ""
     description: str = ""
     owner: _Person | None = None
     clients: list[tuple[OrganizationUnit, str]] = field(default_factory=list)
     start_date: dt.date | None = None
     end_date: dt.date | None = None
+    project_id: str = ""
     placement_id: str = ""
     skill: str = ""
     colleague: _Person | None = None
 
 
+# A project's rows share ``("project", <project-id>)``; a row without one is ``("row", <row number>)``.
+type _GroupKey = tuple[str, str]
+
+
 class _RowValidator:
-    """Turns one CSV row into a ``_Row``, collecting every problem rather than stopping at the first."""
+    """Turns one sheet row into a ``_Row``, collecting every problem rather than stopping at the first."""
 
     def __init__(self, creator):
         self.creator = creator
@@ -169,9 +180,10 @@ class _RowValidator:
 
     def row(self, number: int, raw: dict[str, str], value) -> _Row:
         row = _Row(number=number, raw=raw)
-        if not value(COL_NAME):
-            row.errors.append("de opdrachtnaam ontbreekt")
-        elif len(value(COL_NAME)) > _NAME_MAX_LENGTH:
+        # A missing name is checked per opdracht (``_flag_inconsistent_opdracht_details``):
+        # a row of a project may leave it to another row.
+        row.name = value(COL_NAME)
+        if len(row.name) > _NAME_MAX_LENGTH:
             row.errors.append(f"de opdrachtnaam is langer dan {_NAME_MAX_LENGTH} tekens")
         row.description = value(COL_DESCRIPTION)
         row.start_date = self._date(row, value(COL_START_DATE), "startdatum")
@@ -192,7 +204,9 @@ class _RowValidator:
             if organization is not None:
                 row.clients.append((organization, role))
         row.skill = value(COL_SKILL)
-        if len(row.skill) > _SKILL_MAX_LENGTH:
+        if not row.skill:
+            row.errors.append("de rol ontbreekt")
+        elif len(row.skill) > _SKILL_MAX_LENGTH:
             row.errors.append(f"de rol '{row.skill}' is langer dan {_SKILL_MAX_LENGTH} tekens")
         row.colleague = self._person(
             row,
@@ -202,9 +216,9 @@ class _RowValidator:
             value(COL_COLLEAGUE_EMAIL),
             value(COL_COLLEAGUE_SUBORGANIZATION),
         )
+        row.project_id = value(COL_PROJECT_ID)
         row.placement_id = value(COL_PLACEMENT_ID)
-        consultant_columns = (COL_COLLEAGUE_FIRST_NAME, COL_COLLEAGUE_LAST_NAME, COL_COLLEAGUE_EMAIL)
-        if not row.placement_id and (row.skill or any(value(column) for column in consultant_columns)):
+        if not row.placement_id:
             row.errors.append("het plaatsing-id ontbreekt")
         return row
 
@@ -284,30 +298,68 @@ class _RowValidator:
         return organization
 
 
-def _read_assignment_csv(csv_content: str):
-    """``(delimiter, header lookup, rows)`` of the file, or a list of errors when it can't be read at all."""
-    # The header is ours and holds no free text, so it alone says the delimiter. Sniffing
-    # the content guessed wrong on a quoted field with a comma (the error file's "Fout"
-    # column), and differently per Python patch release. A file that is no opdracht CSV
-    # fails on the missing columns below.
-    header = csv_content.split("\n", 1)[0]
-    delimiter = ";" if header.count(";") > header.count(",") else ","
-    reader = csv.DictReader(StringIO(csv_content), delimiter=delimiter)
-    if not reader.fieldnames:
-        return ["Het CSV-bestand is leeg of heeft geen kolomnamen."]
-    present = {(name or "").strip().lower(): name for name in reader.fieldnames}
-    missing = [column for column in ASSIGNMENT_CSV_COLUMNS if column.lower() not in present]
-    if missing:
-        return [f"Het CSV-bestand mist kolommen: {', '.join(missing)}."]
-    headers = {column: present[column.lower()] for column in ASSIGNMENT_CSV_COLUMNS}
-    return delimiter, reader.fieldnames, headers, list(reader)
+# A ceiling on the rows read: a 50 MB xlsx is zipped and can unpack to far more, and
+# the OTYS export holds a few hundred.
+MAX_IMPORT_ROWS = 10_000
 
 
-def create_assignments_from_csv(creator, csv_content: str, request=None):
-    """Brings the imported opdrachten in line with the CSV.
+def _cell_text(value) -> str:
+    """A cell as the text the row validator reads, as if typed in a CSV."""
+    if value is None:
+        return ""
+    if isinstance(value, dt.datetime | dt.date):
+        return value.strftime("%d-%m-%Y")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))  # A plaatsing-id typed as number: 10231, not 10231.0.
+    return str(value)
 
-    Rows sharing an opdracht name form one opdracht (details from its first row).
-    The plaatsing-id matches rows across uploads: known ids update, new ones are
+
+def _read_assignment_xlsx(file):
+    """``(header names, header lookup, rows)`` of the first sheet, or a list of errors when it can't be read."""
+    try:
+        workbook = load_workbook(file, read_only=True, data_only=True)
+    except zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError:
+        return ["Het bestand is geen geldig Excel-bestand (.xlsx)."]
+    try:
+        rows = workbook.worksheets[0].iter_rows(values_only=True)
+        header = next(rows, None) or ()
+        # A column without a header is no column of ours; Excel saves stray formatting as one.
+        columns = [(index, _cell_text(name).strip()) for index, name in enumerate(header)]
+        columns = [(index, name) for index, name in columns if name]
+        if not columns:
+            return ["Het Excel-bestand is leeg of heeft geen kolomnamen."]
+        fieldnames = [name for _, name in columns]
+        present = {name.lower(): name for name in fieldnames}
+        missing = [column for column in ASSIGNMENT_IMPORT_COLUMNS if column.lower() not in present]
+        if missing:
+            return [f"Het Excel-bestand mist kolommen: {', '.join(missing)}."]
+        raw_rows = []
+        # Empty rows keep their place (row numbers in the errors match the sheet), but
+        # only up to the last filled row: Excel may save thousands of formatted empty ones.
+        pending_empty = 0
+        for values in rows:
+            row = {name: _cell_text(values[index]) if index < len(values) else "" for index, name in columns}
+            if not any(value.strip() for value in row.values()):
+                pending_empty += 1
+                continue
+            if len(raw_rows) + pending_empty >= MAX_IMPORT_ROWS:
+                return [f"Het Excel-bestand heeft meer dan {MAX_IMPORT_ROWS} rijen."]
+            raw_rows.extend(dict.fromkeys(fieldnames, "") for _ in range(pending_empty))
+            pending_empty = 0
+            raw_rows.append(row)
+    finally:
+        workbook.close()  # read_only keeps the file open until closed.
+    headers = {column: present[column.lower()] for column in ASSIGNMENT_IMPORT_COLUMNS}
+    return fieldnames, headers, raw_rows
+
+
+def create_assignments_from_xlsx(creator, file, request=None):
+    """Brings the imported opdrachten in line with the first sheet of the Excel file.
+
+    Rows sharing a project-id form one opdracht; a row without one is an opdracht
+    of its own. Within a project a detail may be left empty, but where rows fill
+    it in they must agree. The project-id, else the plaatsing-ids, match opdrachten
+    across uploads; the plaatsing-id matches rows: known ids update, new ones are
     created, missing ones are deleted (with their opdracht once empty).
 
     An opdracht with a faulty row is skipped as a whole; ``annotated_rows`` then
@@ -315,13 +367,13 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     opdracht changes nothing (``imported: False``), so an earlier import is never
     wiped. ``new_users`` lists accounts the import created.
     """
-    read = _read_assignment_csv(csv_content)
+    read = _read_assignment_xlsx(file)
     if isinstance(read, list):
         return {"success": False, "imported": False, "errors": read, "annotated_rows": []}
-    delimiter, fieldnames, headers, raw_rows = read
+    fieldnames, headers, raw_rows = read
 
     validator = _RowValidator(creator)
-    groups: dict[str, list[_Row]] = {}
+    groups: dict[_GroupKey, list[_Row]] = {}
     for number, raw in enumerate(raw_rows, start=2):  # Row 1 is the header.
 
         def value(column, raw=raw):
@@ -330,7 +382,8 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         if not any((v or "").strip() for v in raw.values() if isinstance(v, str)):
             continue  # Spreadsheets save trailing empty rows; they mean nothing.
         row = validator.row(number, raw, value)
-        groups.setdefault(value(COL_NAME), []).append(row)
+        key = ("project", row.project_id) if row.project_id else ("row", str(number))
+        groups.setdefault(key, []).append(row)
     if not groups:
         return {
             "success": False,
@@ -339,15 +392,15 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
             "annotated_rows": [],
         }
     _flag_duplicate_placement_ids(groups)
-    _flag_conflicting_primary_clients(groups)
+    _flag_inconsistent_opdracht_details(groups)
 
     errors = []
     reasons: dict[int, str] = {}  # row number → what the error column says
     valid_groups = {}
-    for name, rows in groups.items():
+    for key, rows in groups.items():
         faulty = [row for row in rows if row.errors]
         if not faulty:
-            valid_groups[name] = rows
+            valid_groups[key] = rows
             continue
         first_faulty = faulty[0].number
         for row in rows:
@@ -363,7 +416,6 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         "annotated_rows": annotated_rows,
         # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
         "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
-        "delimiter": delimiter,
     }
     if not valid_groups:
         return {"success": False, "imported": False, "errors": errors, **annotated}
@@ -372,7 +424,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         with transaction.atomic():
             counts, new_users = _sync_imported_assignments(creator, valid_groups, request)
     except (DataError, IntegrityError, ValidationError, ValueError) as e:
-        logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
+        logger.warning("Opdracht import failed with a data error", exc_info=e)
         return {
             "success": False,
             "imported": False,
@@ -390,7 +442,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     }
 
 
-def _flag_duplicate_placement_ids(groups: dict[str, list[_Row]]) -> None:
+def _flag_duplicate_placement_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
     """A plaatsing-id names one record, so one on two rows is an error on both."""
     rows_by_id: dict[str, list[_Row]] = {}
     for rows in groups.values():
@@ -405,35 +457,94 @@ def _flag_duplicate_placement_ids(groups: dict[str, list[_Row]]) -> None:
             row.errors.append(f"plaatsing-id '{placement_id}' staat ook op rij {others}")
 
 
-def _flag_conflicting_primary_clients(groups: dict[str, list[_Row]]) -> None:
-    """An opdracht has one primary opdrachtgever, so a later row naming another in ``COL_CLIENT_1`` is an error."""
+def _primary_client(row: _Row) -> OrganizationUnit | None:
+    return next((organization for organization, role in row.clients if role == "PRIMARY"), None)
+
+
+def _owner_identity(row: _Row) -> tuple | None:
+    """The business manager as compared across rows: the e-mail decides the account, ignoring case."""
+    owner = row.owner
+    return owner and (owner.email.lower(), owner.first_name, owner.last_name, owner.suborganization)
+
+
+# The opdracht's details, each by the label its error names and the value rows compare on.
+_OPDRACHT_DETAILS = (
+    (COL_NAME, lambda row: row.name),
+    (COL_DESCRIPTION, lambda row: row.description),
+    (COL_START_DATE, lambda row: row.start_date),
+    (COL_END_DATE, lambda row: row.end_date),
+    ("Business manager", _owner_identity),
+    (COL_CLIENT_1, _primary_client),
+)
+
+
+def _flag_inconsistent_opdracht_details(groups: dict[_GroupKey, list[_Row]]) -> None:
+    """Rows of one project describe one opdracht: a detail may be empty on a row, not different.
+
+    An opdracht needs a name, so a group where no row gives one is an error on its first row.
+    """
     for rows in groups.values():
-        first: tuple[_Row, OrganizationUnit] | None = None
+        if not any(row.name for row in rows):
+            rows[0].errors.append("de opdrachtnaam ontbreekt")
+        for label, detail in _OPDRACHT_DETAILS:
+            first: tuple[_Row, object] | None = None
+            for row in rows:
+                current = detail(row)
+                if not current:
+                    continue
+                if first is None:
+                    first = (row, current)
+                elif current != first[1]:
+                    row.errors.append(
+                        f"een andere '{label}' dan op rij {first[0].number}; "
+                        "rijen met hetzelfde project-id horen bij één opdracht"
+                    )
+
+
+def _merged(rows: list[_Row], attribute: str):
+    """The detail from the first row that fills it in; ``_flag_inconsistent_opdracht_details`` made sure they agree."""
+    return next((getattr(row, attribute) for row in rows if getattr(row, attribute)), None)
+
+
+def _claim_assignments(
+    groups: dict[_GroupKey, list[_Row]], services: dict[str, Service]
+) -> dict[_GroupKey, Assignment | None]:
+    """The imported opdracht each group updates, ``None`` for one to create.
+
+    A project first takes the opdracht carrying its project-id. Each remaining
+    group takes the one most of its plaatsingen sit on, if no group took it
+    already: that keeps an opdracht imported before the project-id existed, and
+    lets a single plaatsing join a project. Project-ids go first so a plaatsing
+    leaving a project can't take the project's opdracht with it.
+    """
+    # The instance its services hold where it has any: the update then shows through
+    # them, so the services' audit sees no change the opdracht's own events already log.
+    loaded = {service.assignment_id: service.assignment for service in services.values()}
+    by_project = {
+        assignment.source_id: loaded.get(assignment.id, assignment)
+        for assignment in Assignment.objects.filter(source=IMPORT_SOURCE).exclude(source_id="")
+    }
+    claims: dict[_GroupKey, Assignment | None] = {}
+    claimed: set[int] = set()
+    for key, rows in groups.items():
+        assignment = by_project.get(rows[0].project_id) if rows[0].project_id else None
+        if assignment is not None:
+            claims[key] = assignment
+            claimed.add(assignment.id)
+    for key, rows in groups.items():
+        if key in claims:
+            continue
+        found: dict[int, Assignment] = {}
+        votes: Counter[int] = Counter()
         for row in rows:
-            primary = next((organization for organization, role in row.clients if role == "PRIMARY"), None)
-            if primary is None:
-                continue
-            if first is None:
-                first = (row, primary)
-            elif primary.id != first[1].id:
-                row.errors.append(
-                    f"een andere '{COL_CLIENT_1}' dan op rij {first[0].number}; "
-                    "een opdracht heeft één primaire opdrachtgever"
-                )
-
-
-def _claim_assignment(rows: list[_Row], services: dict[str, Service], claimed: set[int]) -> Assignment | None:
-    """The imported opdracht most of these rows' plaatsingen sit on, unless an earlier opdracht in the file took it."""
-    found: dict[int, Assignment] = {}
-    votes: Counter[int] = Counter()
-    for row in rows:
-        service = services.get(row.placement_id)
-        if service is not None and service.assignment_id not in claimed:
-            found[service.assignment_id] = service.assignment
-            votes[service.assignment_id] += 1
-    if not votes:
-        return None
-    return found[votes.most_common(1)[0][0]]
+            service = services.get(row.placement_id)
+            if service is not None and service.assignment_id not in claimed:
+                found[service.assignment_id] = service.assignment
+                votes[service.assignment_id] += 1
+        claims[key] = found[votes.most_common(1)[0][0]] if votes else None
+        if claims[key] is not None:
+            claimed.add(claims[key].id)
+    return claims
 
 
 def _organization_rows(rows: list[_Row]) -> list[dict]:
@@ -445,7 +556,9 @@ def _organization_rows(rows: list[_Row]) -> list[dict]:
     return sort_organization_rows(seen.values())
 
 
-def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> tuple[dict[str, int], list[dict]]:
+def _sync_imported_assignments(
+    creator, groups: dict[_GroupKey, list[_Row]], request
+) -> tuple[dict[str, int], list[dict]]:
     """Updates, creates and deletes the imported opdrachten so they match ``groups``.
 
     Updates go through ``save_edit_specs``, like an edit in the UI: a field whose
@@ -500,23 +613,29 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
             counts["skills_created"] += created
         return skills[name]
 
+    claims = _claim_assignments(groups, services)
     claimed: set[int] = set()
     kept_services: set[int] = set()
-    for name, rows in groups.items():
-        first = rows[0]
+    for key, rows in groups.items():
+        owner = _merged(rows, "owner")
+        project_id = rows[0].project_id
         fields = {
-            "name": name,
-            "extra_info": first.description,
-            "start_date": first.start_date,
-            "end_date": first.end_date,
-            "owner": colleague_for(first.owner) if first.owner else None,
+            "name": _merged(rows, "name"),
+            "extra_info": _merged(rows, "description") or "",
+            "start_date": _merged(rows, "start_date"),
+            "end_date": _merged(rows, "end_date"),
+            "owner": colleague_for(owner) if owner else None,
             "organizations": _organization_rows(rows),
         }
-        assignment = _claim_assignment(rows, services, claimed)
+        assignment = claims[key]
         if assignment is None:
-            assignment = _create_imported_assignment(creator, fields, request)
+            assignment = _create_imported_assignment(creator, fields, project_id, request)
             counts["assignments_created"] += 1
         else:
+            if assignment.source_id != project_id:
+                # Not a field anyone sees or edits, so no event: only the next upload reads it.
+                assignment.source_id = project_id
+                assignment.save(update_fields=["source_id"])
             specs = [
                 (AssignmentEditables, spec, assignment)
                 for spec in (
@@ -531,8 +650,6 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
         claimed.add(assignment.id)
 
         for row in rows:
-            if not row.skill and row.colleague is None:
-                continue
             skill = skill_for(row.skill)
             colleague = colleague_for(row.colleague) if row.colleague else None
             kind = "placements" if colleague else "open_services"
@@ -571,9 +688,10 @@ def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) 
     return counts, sorted(new_users, key=lambda user: user["name"].lower())
 
 
-def _create_imported_assignment(creator, fields: dict, request) -> Assignment:
+def _create_imported_assignment(creator, fields: dict, project_id: str, request) -> Assignment:
     assignment = Assignment.objects.create(
         source=IMPORT_SOURCE,
+        source_id=project_id,
         name=fields["name"],
         extra_info=fields["extra_info"],
         start_date=fields["start_date"],

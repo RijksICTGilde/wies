@@ -84,7 +84,7 @@
   <body>
     <h1 id="opdrachten-importeren-in-wies">Opdrachten importeren in Wies</h1>
     <p>
-      Met het voorbeeldbestand (<code>opdracht_import_voorbeeld.csv</code>) kun
+      Met het voorbeeldbestand (<code>opdracht_import_voorbeeld.xlsx</code>) kun
       je in één keer meerdere opdrachten, met de collega’s die erop zitten, in
       Wies zetten. Het bestand bevat een paar voorbeeldrijen. Vervang die door
       je eigen gegevens en laat de eerste rij (de kolomnamen) ongewijzigd.
@@ -105,27 +105,31 @@
       </li>
       <li>
         <strong
-          >Rijen met dezelfde opdrachtnaam horen bij dezelfde opdracht.</strong
+          >Rijen met hetzelfde project-id horen bij dezelfde opdracht.</strong
         >
-        De opdrachtgegevens (omschrijving, business manager, opdrachtgevers,
-        datums) hoef je alleen op de eerste rij in te vullen. Op de volgende
-        rijen volstaan de naam van de opdracht en de consultantkolommen (zie
-        <em>Wies</em> in het voorbeeld).
+        Een rij zonder project-id is een opdracht op zichzelf, ook als een
+        andere rij dezelfde opdrachtnaam heeft. Binnen een project hoef je de
+        opdrachtgegevens (naam, omschrijving, business manager, opdrachtgevers,
+        datums) maar op één rij in te vullen; op de andere rijen mogen ze leeg
+        blijven (zie <em>Wies</em> in het voorbeeld). Vul je een gegeven op meer
+        rijen in, dan moet het overal hetzelfde zijn, anders slaat Wies het
+        project over.
       </li>
       <li>
         <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
-        alleen <code>Consultant - Rol</code> in en laat je de naam en het
+        wel <code>Consultant - Rol</code> in en laat je de naam en het
         e-mailadres leeg, dan komt de rol als aanvraag bij de opdracht te staan
         (zie <em>Cloud Migratie</em> in het voorbeeld).
       </li>
       <li>
         <strong>Elke rij heeft een eigen plaatsing-id.</strong> Aan dat id
         herkent Wies de plaatsing bij de volgende upload, ook als de collega, de
-        rol of de opdrachtnaam verandert.
+        rol of de opdracht verandert. Een opdracht herkent Wies aan het
+        project-id, of zonder project-id aan de plaatsing-ids.
       </li>
       <li>
-        Lege velden zijn toegestaan, behalve de opdrachtnaam en, op rijen met
-        een rol of consultant, het plaatsing-id.
+        Lege velden zijn toegestaan, behalve de opdrachtnaam (op ten minste één
+        rij van een project), de rol en het plaatsing-id.
       </li>
     </ul>
     <h2 id="kolommen">Kolommen</h2>
@@ -145,16 +149,15 @@
         <tr>
           <td><code>Opdracht - naam</code></td>
           <td>
-            Naam van de opdracht. Verplicht. Rijen met dezelfde naam worden
-            samengevoegd tot één opdracht.
+            Naam van de opdracht. Verplicht; binnen een project volstaat één
+            rij.
           </td>
         </tr>
         <tr>
           <td><code>Opdracht - omschrijving</code></td>
           <td>
             Een langere omschrijving. Hoe vollediger, hoe beter de opdracht te
-            vinden is. Staat er een komma in de tekst, zet de tekst dan tussen
-            aanhalingstekens (Excel doet dit zelf).
+            vinden is.
           </td>
         </tr>
         <tr>
@@ -163,8 +166,8 @@
             <code>Opdracht - einddatum</code>
           </td>
           <td>
-            Notatie <strong>DD-MM-JJJJ</strong>, bijvoorbeeld
-            <code>01-02-2026</code>.
+            Een datum in Excel, of tekst in de notatie
+            <strong>DD-MM-JJJJ</strong>, bijvoorbeeld <code>01-02-2026</code>.
           </td>
         </tr>
       </tbody>
@@ -240,7 +243,7 @@
     <h4 id="opzoeken-in-de-koppeltabel">Opzoeken in de koppeltabel</h4>
     <p>
       Voor de meeste opdrachtgevers is die URL al opgezocht. De koppeltabel
-      (<code>opdrachtgevers_koppeltabel.csv</code>, te downloaden op de
+      (<code>opdrachtgevers_koppeltabel.xlsx</code>, te downloaden op de
       importeerpagina) bevat voor bijna 600 bedrijfsnamen uit OTYS de
       bijbehorende URL. Zo gebruik je het:
     </p>
@@ -335,18 +338,25 @@
       </thead>
       <tbody>
         <tr>
+          <td><code>Project - id</code></td>
+          <td>
+            Optioneel. Rijen met hetzelfde project-id worden samengevoegd tot
+            één opdracht. Laat het leeg voor een opdracht met één plaatsing of
+            aanvraag. De kolom zelf moet wel in het bestand staan.
+          </td>
+        </tr>
+        <tr>
           <td><code>Plaatsing - id</code></td>
           <td>
             Het id van de plaatsing (of aanvraag) uit OTYS. Verplicht op elke
-            rij met een rol of consultant, en uniek in het bestand. Hergebruik
-            nooit het id van een andere plaatsing: Wies zou die dan
-            overschrijven.
+            rij, en uniek in het bestand. Hergebruik nooit het id van een andere
+            plaatsing: Wies zou die dan overschrijven.
           </td>
         </tr>
         <tr>
           <td><code>Consultant - Rol</code></td>
           <td>
-            De rol op de opdracht, bijvoorbeeld
+            De rol op de opdracht. Verplicht op elke rij. Bijvoorbeeld
             <code>Software Engineer</code> of <code>UX designer</code>. Houd zo
             veel mogelijk de rollen aan die al in Wies staan. Een rol die nog
             niet bestaat, wordt automatisch aangemaakt.
@@ -375,11 +385,11 @@
     <h2 id="aandachtspunten">Aandachtspunten</h2>
     <ul>
       <li>
-        <strong>Wies filtert niet.</strong> Alles wat in de CSV staat, komt
+        <strong>Wies filtert niet.</strong> Alles wat in het bestand staat, komt
         ongewijzigd in Wies te staan. Zet er daarom geen gevoelige
         persoonsgegevens in (zoals privéadressen, BSN of gegevens over
         gezondheid). Moet een opdracht verborgen blijven, laat die dan helemaal
-        weg uit de CSV.
+        weg uit het bestand.
       </li>
       <li>
         <strong>E-mailadressen</strong> moeten een overheidsadres zijn
@@ -388,12 +398,12 @@
         een tikfout levert een nieuwe, dubbele collega op.
       </li>
       <li>
-        <strong>Opslaan</strong> als CSV (UTF-8). Zowel komma’s als puntkomma’s
-        werken als scheidingsteken.
+        <strong>Opslaan</strong> als Excel-werkmap (<code>.xlsx</code>). Wies
+        leest alleen het eerste werkblad.
       </li>
       <li>
         <strong>Opnieuw uploaden werkt de vorige import bij.</strong> Upload je
-        de CSV opnieuw, dan werkt Wies elke plaatsing bij waarvan het
+        het bestand opnieuw, dan werkt Wies elke plaatsing bij waarvan het
         plaatsing-id al bekend is (alleen als er iets veranderd is), maakt
         nieuwe plaatsingen aan en verwijdert plaatsingen die niet meer in het
         bestand staan. Een opdracht waarvan geen enkele plaatsing meer in het

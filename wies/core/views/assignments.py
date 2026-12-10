@@ -1,10 +1,9 @@
-"""Opdrachten: list, create, edit, delete, team members and CSV import."""
+"""Opdrachten: list, create, edit, delete, team members and Excel import."""
 
-import csv
 from collections import Counter
 from datetime import date
 from functools import cached_property
-from io import StringIO
+from io import BytesIO
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -26,6 +25,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import View
+from openpyxl import Workbook
+from openpyxl.styles import Font
 
 from wies.core.editables.assignment import AssignmentEditables, skill_choices, visible_service_or_404
 from wies.core.forms import ServiceForm
@@ -64,20 +65,20 @@ from wies.core.services.organizations import (
     org_counts_from_filtered,
 )
 from wies.core.services.placements import (
-    create_assignments_from_csv,
+    create_assignments_from_xlsx,
 )
 from wies.core.services.urls import PAGE_PARAM, rebuild_url, safe_return_path, url_replacing_param
 
 from ._common import (
-    CSV_TOO_LARGE_MSG,
     PANEL_PARAMS,
+    XLSX_TOO_LARGE_MSG,
     back_to_panel,
     build_panel_url,
     count_label,
-    csv_too_large,
     hx_redirect,
     is_side_panel_request,
     page_url_behind_panel,
+    upload_too_large,
 )
 from .client_picker import client_modal_response, is_client_modal_request
 from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter_groups, is_filter_modal_request
@@ -416,25 +417,34 @@ ASSIGNMENT_IMPORT_PERMISSIONS = [
     "rijksauth.add_user",
 ]
 
-# The session key holding the last import's file with its errors, as CSV text, for the download.
+# The session key holding the last import's file with its errors (header and rows), for the download.
 _IMPORT_ERRORS_SESSION_KEY = "assignment_import_errors"
 
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-def _import_error_csv(result) -> str:
-    """The uploaded file back as CSV, in its own columns and delimiter, plus the error column."""
-    out = StringIO()
-    writer = csv.DictWriter(
-        out, fieldnames=result["annotated_fieldnames"], delimiter=result["delimiter"], extrasaction="ignore"
-    )
-    writer.writeheader()
-    writer.writerows(result["annotated_rows"])
+
+def _import_error_workbook(fieldnames: list[str], rows: list[dict[str, str]]) -> bytes:
+    """The uploaded sheet back, in its own columns, plus the error column.
+
+    Every cell is written as the text the import read, so a re-upload reads the same values."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Opdrachten"
+    sheet.append(fieldnames)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    for row in rows:
+        sheet.append([row.get(name, "") for name in fieldnames])
+    out = BytesIO()
+    workbook.save(out)
     return out.getvalue()
 
 
 @permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
-def assignment_import_csv(request):
-    """Imports opdrachten from a CSV file, syncing the earlier import's by plaatsing-id;
-    see ``create_assignments_from_csv`` for the format."""
+def assignment_import(request):
+    """Imports opdrachten from an Excel file, syncing the earlier import's by plaatsing-id;
+    see ``create_assignments_from_xlsx`` for the format."""
     if request.method == "GET":
         return render(request, "assignment_import.html")
     if request.method != "POST":
@@ -445,33 +455,33 @@ def assignment_import_csv(request):
     def failed(message):
         return render(request, "assignment_import.html", {"result": {"success": False, "errors": [message]}})
 
-    if "csv_file" not in request.FILES:
-        return failed("Geen bestand geüpload. Upload een CSV-bestand.")
-    csv_file = request.FILES["csv_file"]
-    if not csv_file.name.lower().endswith(".csv"):
-        return failed("Ongeldig bestandstype. Upload een CSV-bestand.")
-    if csv_too_large(csv_file):
-        return failed(CSV_TOO_LARGE_MSG)
-    try:
-        csv_content = csv_file.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return failed("Het bestand is geen UTF-8. Sla het op als CSV (UTF-8) en probeer het opnieuw.")
+    if "import_file" not in request.FILES:
+        return failed("Geen bestand geüpload. Upload een Excel-bestand (.xlsx).")
+    import_file = request.FILES["import_file"]
+    if not import_file.name.lower().endswith(".xlsx"):
+        return failed("Ongeldig bestandstype. Upload een Excel-bestand (.xlsx).")
+    if upload_too_large(import_file):
+        return failed(XLSX_TOO_LARGE_MSG)
 
-    result = create_assignments_from_csv(request.user, csv_content, request=request)
+    result = create_assignments_from_xlsx(request.user, import_file, request=request)
     if result.get("annotated_rows"):
-        request.session[_IMPORT_ERRORS_SESSION_KEY] = _import_error_csv(result)
+        request.session[_IMPORT_ERRORS_SESSION_KEY] = {
+            "fieldnames": result["annotated_fieldnames"],
+            "rows": result["annotated_rows"],
+        }
     return render(request, "assignment_import.html", {"result": result})
 
 
 @permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
 def assignment_import_errors(request):
-    """The file of the last import in this session, each skipped row saying why, as CSV."""
-    content = request.session.get(_IMPORT_ERRORS_SESSION_KEY)
-    if content is None:
+    """The file of the last import in this session, each skipped row saying why, as Excel."""
+    stored = request.session.get(_IMPORT_ERRORS_SESSION_KEY)
+    if stored is None:
         raise Http404
-    # utf-8-sig: Excel only reads the accents right with the BOM.
-    response = HttpResponse(content.encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = 'attachment; filename="opdracht_import_fouten.csv"'
+    response = HttpResponse(
+        _import_error_workbook(stored["fieldnames"], stored["rows"]), content_type=XLSX_CONTENT_TYPE
+    )
+    response["Content-Disposition"] = 'attachment; filename="opdracht_import_fouten.xlsx"'
     return response
 
 

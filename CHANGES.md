@@ -6,6 +6,11 @@ This files lists the changes during the lifetime of this project.
 
 - tbd
 
+## 2026-12-10_2
+
+- 911: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name;
+- 911: the opdracht import takes an Excel file (.xlsx) instead of a CSV; the error file, the example file and the koppeltabel opdrachtgevers are Excel files too
+
 ## 2026-12-10
 
 - 905: Applicatiebeheerders can add, search, rename, merge and delete assignment roles (opdrachtrollen) on Beheer > Opdrachtrollen

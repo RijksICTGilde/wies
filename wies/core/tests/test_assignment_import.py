@@ -1,17 +1,20 @@
-"""The opdracht CSV import: the format of ``opdracht_import_voorbeeld.csv``, a
+"""The opdracht Excel import: the format of ``opdracht_import_voorbeeld.xlsx``, a
 re-upload syncing the earlier import by plaatsing-id, users for everyone in the
 file, and a faulty opdracht skipped on its own with its rows offered as a download."""
 
 import csv
+import datetime as dt
 import re
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from openpyxl import Workbook, load_workbook
 
 from wies.core.models import (
     Assignment,
@@ -28,16 +31,16 @@ from wies.core.permission_engine import Verb, has_permission
 from wies.core.roles import ROLE_BUSINESS_MANAGER, ROLE_USER_ADMIN
 from wies.core.services.organizations import organization_for_url
 from wies.core.services.placements import (
-    ASSIGNMENT_CSV_COLUMNS,
+    ASSIGNMENT_IMPORT_COLUMNS,
     ERROR_COLUMN,
     IMPORT_SOURCE,
-    create_assignments_from_csv,
+    create_assignments_from_xlsx,
 )
 from wies.core.tests.role_helpers import make_business_manager_user
 
 User = get_user_model()
 
-EXAMPLE_CSV = Path(__file__).resolve().parents[1] / "static" / "opdracht_import_voorbeeld.csv"
+EXAMPLE_XLSX = Path(__file__).resolve().parents[1] / "static" / "opdracht_import_voorbeeld.xlsx"
 
 BZK_URL = "https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties"
 AZ_URL = "https://organisaties.overheid.nl/123/Algemene_Zaken"
@@ -65,29 +68,49 @@ DEFAULT_ROW = {
 
 
 PLACEMENT_ID = "Plaatsing - id"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PROJECT_ID = "Project - id"
 
 
-def _csv(*rows, delimiter=","):
-    """A CSV in the import's format; each row is a dict of overrides on ``DEFAULT_ROW``.
+def _csv(*rows):
+    """The rows of a sheet in the import's format, written as CSV text for brevity
+    (``_xlsx`` makes the workbook); each row is a dict of overrides on ``DEFAULT_ROW``.
 
     A row without its own plaatsing-id gets ``P<position>``: unique in the file, and
-    the same on a re-upload of a file with the rows in the same places.
+    the same on a re-upload of a file with the rows in the same places. A row without
+    its own project-id gets its opdracht name, so rows naming one opdracht form it.
     """
     out = StringIO()
-    writer = csv.DictWriter(out, fieldnames=ASSIGNMENT_CSV_COLUMNS, delimiter=delimiter)
+    writer = csv.DictWriter(out, fieldnames=ASSIGNMENT_IMPORT_COLUMNS)
     writer.writeheader()
     for position, row in enumerate(rows, start=1):
-        writer.writerow(DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row)
+        full = DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row
+        full.setdefault(PROJECT_ID, full["Opdracht - naam"])
+        writer.writerow(full)
+    return out.getvalue()
+
+
+def _xlsx(content: str | list[list]) -> bytes:
+    """A workbook with ``content`` on its first sheet: CSV text from ``_csv``, or rows of
+    cell values. An empty cell stays empty, as in a sheet someone filled in."""
+    rows = list(csv.reader(StringIO(content))) if isinstance(content, str) else content
+    workbook = Workbook()
+    for row in rows:
+        workbook.active.append([None if value == "" else value for value in row])
+    out = BytesIO()
+    workbook.save(out)
     return out.getvalue()
 
 
 def _later_row(**overrides):
     """A follow-up row of an opdracht: only the name and the consultant columns."""
-    blank = dict.fromkeys((column for column in ASSIGNMENT_CSV_COLUMNS if column != PLACEMENT_ID), "")
+    blank = dict.fromkeys(
+        (column for column in ASSIGNMENT_IMPORT_COLUMNS if column not in (PLACEMENT_ID, PROJECT_ID)), ""
+    )
     return blank | {"Opdracht - naam": DEFAULT_ROW["Opdracht - naam"]} | overrides
 
 
-EMPTY_ROW = "," * (len(ASSIGNMENT_CSV_COLUMNS) - 1) + "\n"
+EMPTY_ROW = "," * (len(ASSIGNMENT_IMPORT_COLUMNS) - 1) + "\n"
 
 NO_CONSULTANT = {"Consultant - Voornaam": "", "Consultant - Achternaam": "", "Consultant - email": ""}
 
@@ -101,13 +124,16 @@ class ImportTestCase(TestCase):
         self.bz = OrganizationUnit.objects.create(name="BZ", system_id="2515", source_url=BZ_URL + "/")
         self.creator = make_business_manager_user()
 
-    def run_import(self, content):
-        return create_assignments_from_csv(self.creator, content)
+    def run_import(self, content: str | bytes):
+        """Imports ``content``: CSV text from ``_csv`` as a workbook, or the bytes of one."""
+        return create_assignments_from_xlsx(
+            self.creator, BytesIO(_xlsx(content) if isinstance(content, str) else content)
+        )
 
 
-class ExampleCsvTest(ImportTestCase):
-    def test_example_csv_imports(self):
-        result = self.run_import(EXAMPLE_CSV.read_text(encoding="utf-8"))
+class ExampleFileTest(ImportTestCase):
+    def test_example_file_imports(self):
+        result = self.run_import(EXAMPLE_XLSX.read_bytes())
 
         assert result["success"] is True, result["errors"]
         assert set(Assignment.objects.values_list("name", flat=True)) == {"Regelrecht", "Wies", "Cloud Migratie"}
@@ -131,9 +157,9 @@ class ExampleCsvTest(ImportTestCase):
         assert result["placements_created"] == 3
         assert result["open_services_created"] == 1
 
-    def test_example_csv_has_exactly_the_import_columns(self):
-        header = EXAMPLE_CSV.read_text(encoding="utf-8").splitlines()[0]
-        assert tuple(header.split(",")) == ASSIGNMENT_CSV_COLUMNS
+    def test_example_file_has_exactly_the_import_columns(self):
+        header = next(load_workbook(EXAMPLE_XLSX, read_only=True).active.iter_rows(values_only=True))
+        assert header == ASSIGNMENT_IMPORT_COLUMNS
 
 
 class FormatTest(ImportTestCase):
@@ -160,11 +186,34 @@ class FormatTest(ImportTestCase):
             "dina@rijksoverheid.nl",
         }
 
-    def test_semicolon_delimiter(self):
-        result = self.run_import(_csv({}, delimiter=";"))
+    def test_date_and_number_cells(self):
+        """Excel turns typed dates into date cells and ids into numbers; both read as typed."""
+        values = DEFAULT_ROW | {
+            "Opdracht - startdatum": dt.datetime(2026, 1, 1),  # noqa: DTZ001 (naive datetime) — an Excel cell has no zone
+            "Opdracht - einddatum": dt.date(2026, 12, 31),
+            PROJECT_ID: 7,
+            PLACEMENT_ID: 10231.0,
+        }
+
+        result = self.run_import(
+            _xlsx([list(ASSIGNMENT_IMPORT_COLUMNS), [values[c] for c in ASSIGNMENT_IMPORT_COLUMNS]])
+        )
 
         assert result["success"] is True, result["errors"]
-        assert Assignment.objects.count() == 1
+        assignment = Assignment.objects.get()
+        assert (assignment.start_date, assignment.end_date) == (dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        assert assignment.source_id == "7"
+        assert Placement.objects.get().source_id == "10231"
+
+    def test_only_the_first_sheet_is_read(self):
+        workbook = load_workbook(BytesIO(_xlsx(_csv({}))))
+        workbook.create_sheet("Notities").append(["Iets anders"])
+        out = BytesIO()
+        workbook.save(out)
+
+        result = self.run_import(out.getvalue())
+
+        assert result["success"] is True, result["errors"]
 
     def test_headers_match_case_insensitively(self):
         content = _csv({}).replace("Consultant - Rol", "consultant - rol").replace("Opdracht - naam", "OPDRACHT - NAAM")
@@ -172,6 +221,15 @@ class FormatTest(ImportTestCase):
         result = self.run_import(content)
 
         assert result["success"] is True, result["errors"]
+
+    def test_missing_project_id_column_is_refused(self):
+        """An older file has no project-id: imported, every plaatsing would become an opdracht of its own."""
+        content = _csv({}).replace(PROJECT_ID, "Iets anders")
+
+        result = self.run_import(content)
+
+        assert result["imported"] is False
+        assert PROJECT_ID in result["errors"][0]
 
     def test_missing_column_names_it(self):
         content = _csv({}).replace("Consultant - Onderdeel", "Iets anders")
@@ -182,22 +240,38 @@ class FormatTest(ImportTestCase):
         assert "Consultant - Onderdeel" in result["errors"][0]
         assert not Assignment.objects.exists()
 
-    def test_unparseable_csv_is_a_graceful_error(self):
-        result = self.run_import("geen-csv-zonder-scheidingsteken")
+    def test_sheet_without_our_header_names_the_columns(self):
+        result = self.run_import("geen-kolomnamen-van-wies")
 
         assert result["success"] is False
-        assert result["errors"][0].startswith("Het CSV-bestand mist kolommen:")
+        assert result["errors"][0].startswith("Het Excel-bestand mist kolommen:")
 
-    def test_quoted_comma_and_semicolon_do_not_confuse_the_delimiter(self):
-        """The delimiter comes from the header: free text with either sign in it does not sway it."""
-        text = "Gebruik \"Wies\", zo vaak je wilt; ook met komma's, en puntkomma's."
-        for delimiter in (",", ";"):
-            Assignment.objects.all().delete()
+    def test_empty_sheet_is_a_graceful_error(self):
+        result = self.run_import(_xlsx([]))
 
-            result = self.run_import(_csv({"Opdracht - omschrijving": text}, delimiter=delimiter))
+        assert result["imported"] is False
+        assert result["errors"] == ["Het Excel-bestand is leeg of heeft geen kolomnamen."]
 
-            assert result["success"] is True, (delimiter, result["errors"])
-            assert Assignment.objects.get().extra_info == text
+    def test_no_workbook_is_a_graceful_error(self):
+        for content in (b"", b"geen excel", _csv({}).encode()):
+            result = self.run_import(content)
+
+            assert result["imported"] is False
+            assert result["errors"] == ["Het bestand is geen geldig Excel-bestand (.xlsx)."]
+
+    @patch("wies.core.services.placements.MAX_IMPORT_ROWS", 2)
+    def test_too_many_rows_is_refused(self):
+        result = self.run_import(_csv({}, {}, {}))
+
+        assert result["imported"] is False
+        assert result["errors"] == ["Het Excel-bestand heeft meer dan 2 rijen."]
+        assert not Assignment.objects.exists()
+
+    @patch("wies.core.services.placements.MAX_IMPORT_ROWS", 2)
+    def test_trailing_empty_rows_do_not_count(self):
+        result = self.run_import(_csv({}, {}) + EMPTY_ROW * 5)
+
+        assert result["success"] is True, result["errors"]
 
     def test_empty_rows_are_ignored(self):
         content = _csv({}) + EMPTY_ROW
@@ -217,7 +291,7 @@ class FormatTest(ImportTestCase):
     def test_same_consultant_twice_in_one_role_under_two_ids_is_placed_twice(self):
         """The plaatsing-id is the identity: two ids are two plaatsingen, whoever sits on them."""
         result = self.run_import(
-            _csv({}, _later_row(**{k: DEFAULT_ROW[k] for k in ASSIGNMENT_CSV_COLUMNS if k.startswith("Consultant")}))
+            _csv({}, _later_row(**{k: DEFAULT_ROW[k] for k in ASSIGNMENT_IMPORT_COLUMNS if k.startswith("Consultant")}))
         )
 
         assert result["success"] is True, result["errors"]
@@ -275,7 +349,10 @@ class SyncTest(ImportTestCase):
         }
 
     def test_unchanged_reupload_writes_nothing(self):
-        content = _csv({"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL}, _later_row(**NO_CONSULTANT))
+        content = _csv(
+            {"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL},
+            _later_row(**{"Consultant - Rol": "Designer"}),
+        )
         self.run_import(content)
         before = self.snapshot()
         events = Event.objects.count()
@@ -641,6 +718,7 @@ class ErrorTest(ImportTestCase):
         bad_follow_up = _later_row(
             **{
                 "Opdracht - naam": "Fout",
+                "Consultant - Rol": "Developer",
                 "Consultant - email": "geen-adres",
                 "Consultant - Voornaam": "X",
                 "Consultant - Achternaam": "Y",
@@ -657,19 +735,19 @@ class ErrorTest(ImportTestCase):
 
     def test_annotated_rows_are_the_whole_file_in_order(self):
         result = self.run_import(
-            _csv(
-                {"Opdracht - naam": "Goed"},
-                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
-                {"Opdracht - naam": "Ook goed"},
-            )
-            + EMPTY_ROW  # An empty row keeps its place too.
+            _csv({"Opdracht - naam": "Goed"})
+            + EMPTY_ROW  # An empty row between keeps its place too.
+            + _csv(
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit", PLACEMENT_ID: "P2"},
+                {"Opdracht - naam": "Ook goed", PLACEMENT_ID: "P3"},
+            ).split("\n", 1)[1]
         )
 
         rows = result["annotated_rows"]
-        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout", "Ook goed", ""]
-        assert [row[ERROR_COLUMN] for row in rows] == ["", "ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ", "", ""]
-        # "Rij 3" is the third line of the file, header included.
-        assert result["errors"] == ["Rij 3: ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ"]
+        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "", "Fout", "Ook goed"]
+        assert [row[ERROR_COLUMN] for row in rows] == ["", "", "ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ", ""]
+        # "Rij 4" is the fourth row of the sheet, header included.
+        assert result["errors"] == ["Rij 4: ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ"]
 
     def test_errors_are_listed_in_row_order(self):
         result = self.run_import(
@@ -694,6 +772,12 @@ class ErrorTest(ImportTestCase):
 
     def test_missing_placement_id(self):
         self.assert_skipped({PLACEMENT_ID: ""}, "plaatsing-id ontbreekt")
+
+    def test_missing_role(self):
+        self.assert_skipped({"Consultant - Rol": ""}, "de rol ontbreekt")
+
+    def test_missing_role_on_a_row_without_consultant(self):
+        self.assert_skipped({"Consultant - Rol": "", **NO_CONSULTANT}, "de rol ontbreekt")
 
     def test_missing_placement_id_on_an_open_request(self):
         self.assert_skipped({PLACEMENT_ID: "", **NO_CONSULTANT}, "plaatsing-id ontbreekt")
@@ -747,6 +831,116 @@ class ErrorTest(ImportTestCase):
         self.assert_skipped({"Opdracht - startdatum": "nooit"}, "startdatum")
 
 
+class ProjectTest(ImportTestCase):
+    """Rows sharing a project-id form one opdracht; a row without one is an opdracht of its own."""
+
+    def test_same_name_without_project_id_is_two_opdrachten(self):
+        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}))
+
+        assert result["success"] is True, result["errors"]
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Wies", "Wies"]
+        assert not Assignment.objects.exclude(source_id="").exists()
+
+    def test_project_rows_with_other_names_form_one_opdracht_only_if_equal(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed", PROJECT_ID: "G"},
+                {"Opdracht - naam": "Wies", PROJECT_ID: "X"},
+                {"Opdracht - naam": "Wiesje", PROJECT_ID: "X"},
+            )
+        )
+
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert result["errors"] == [
+            "Rij 4: een andere 'Opdracht - naam' dan op rij 3; rijen met hetzelfde project-id horen bij één opdracht"
+        ]
+
+    def test_details_may_come_from_a_later_row(self):
+        first = _later_row(**{PROJECT_ID: "X", "Opdracht - naam": "", "Consultant - Rol": "Designer"})
+        result = self.run_import(_csv(first, {PROJECT_ID: "X", "Opdrachtgever 1 URL": BZK_URL}))
+
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert assignment.name == "Wies"
+        assert assignment.extra_info == "Consultantportaal"
+        assert assignment.start_date.isoformat() == "2026-01-01"
+        assert assignment.owner.email == "bea@rijksoverheid.nl"
+        assert assignment.source_id == "X"
+        assert assignment.services.count() == 2
+
+    def test_project_without_a_name(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X", "Opdracht - naam": ""}, {PROJECT_ID: "X", "Opdracht - naam": ""})
+        )
+
+        assert not Assignment.objects.exists()
+        assert result["errors"][0] == "Rij 2: de opdrachtnaam ontbreekt"
+
+    def test_conflicting_dates_or_business_manager(self):
+        for row, label in (
+            ({"Opdracht - startdatum": "02-01-2026"}, "Opdracht - startdatum"),
+            ({"Business manager - email": "bert@rijksoverheid.nl"}, "Business manager"),
+        ):
+            result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"} | row))
+
+            assert result["imported"] is False
+            assert result["errors"][0].startswith(f"Rij 3: een andere '{label}' dan op rij 2"), result["errors"]
+
+    def test_business_manager_email_case_is_no_conflict(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Business manager - email": "Bea@Rijksoverheid.nl"})
+        )
+
+        assert result["success"] is True, result["errors"]
+
+    def test_project_keeps_its_opdracht_when_all_plaatsingen_change(self):
+        self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "1"}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "2"}))
+
+        assert result["assignments_created"] == result["assignments_deleted"] == 0
+        assert Assignment.objects.get() == assignment
+        assert Placement.objects.get().source_id == "2"
+
+    def test_opdracht_from_before_project_ids_keeps_its_identity(self):
+        self.run_import(_csv({PROJECT_ID: ""}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(_csv({PROJECT_ID: "X"}))
+
+        assert result["assignments_created"] == 0
+        assignment.refresh_from_db()
+        assert Assignment.objects.get() == assignment
+        assert assignment.source_id == "X"
+
+    def test_single_plaatsing_joins_a_project(self):
+        self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "", "Opdracht - naam": "Los"}))
+        project = Assignment.objects.get(source_id="X")
+
+        result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"}))
+
+        assert result["assignments_deleted"] == 1
+        assert Assignment.objects.get() == project
+        assert project.services.count() == 2
+
+    def test_plaatsing_leaving_a_project_does_not_take_its_opdracht(self):
+        """The leaving row comes first in the file; the project still keeps its own opdracht."""
+        self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "1"}, {PROJECT_ID: "X", PLACEMENT_ID: "2"}))
+        project = Assignment.objects.get()
+
+        self.run_import(
+            _csv(
+                {PROJECT_ID: "", PLACEMENT_ID: "1", "Opdracht - naam": "Los"},
+                {PROJECT_ID: "X", PLACEMENT_ID: "2"},
+            )
+        )
+
+        assert Assignment.objects.get(source_id="X") == project
+        assert Placement.objects.get(source_id="2").service.assignment == project
+        assert Assignment.objects.get(source_id="").name == "Los"
+
+
 def _grant(user, *codenames):
     user.user_permissions.add(*Permission.objects.filter(codename__in=codenames))
 
@@ -754,22 +948,25 @@ def _grant(user, *codenames):
 class ImportViewTest(ImportTestCase):
     def setUp(self):
         super().setUp()
-        self.url = reverse("assignment-import-csv")
+        self.url = reverse("assignment-import")
         Group.objects.get_or_create(name=ROLE_USER_ADMIN)[0].user_set.add(self.creator)
         # The groups carry their permissions only once ``setup_roles`` ran; grant them directly.
         _grant(self.creator, "add_assignment", "add_service", "add_placement", "add_colleague", "add_user")
         self.client.force_login(self.creator)
 
-    def upload(self, content, name="opdrachten.csv"):
-        return self.client.post(self.url, {"csv_file": SimpleUploadedFile(name, content, content_type="text/csv")})
+    def upload(self, content: str | bytes, name="opdrachten.xlsx"):
+        """Uploads ``content``: CSV text from ``_csv`` as a workbook, or bytes as they are."""
+        if isinstance(content, str):
+            content = _xlsx(content)
+        return self.client.post(self.url, {"import_file": SimpleUploadedFile(name, content, content_type=XLSX)})
 
     def test_get_offers_the_three_downloads(self):
         content = self.client.get(self.url).content.decode()
 
         assert "Opdrachten importeren" in content
-        assert "opdracht_import_voorbeeld.csv" in content
+        assert "opdracht_import_voorbeeld.xlsx" in content
         assert "opdracht_import_toelichting.html" in content
-        assert "opdrachtgevers_koppeltabel.csv" in content
+        assert "opdrachtgevers_koppeltabel.xlsx" in content
 
     def test_import_asks_for_confirmation(self):
         """An upload updates and deletes earlier imported records, so one click must not do it unasked (WCAG 3.3.4)."""
@@ -781,27 +978,22 @@ class ImportViewTest(ImportTestCase):
     def test_downloads_exist(self):
         static = Path(__file__).resolve().parents[1] / "static"
         for name in (
-            "opdracht_import_voorbeeld.csv",
+            "opdracht_import_voorbeeld.xlsx",
             "opdracht_import_toelichting.html",
-            "opdrachtgevers_koppeltabel.csv",
+            "opdrachtgevers_koppeltabel.xlsx",
         ):
             assert (static / name).is_file(), name
 
     def test_success(self):
-        response = self.upload(_csv({}).encode())
+        response = self.upload(_csv({}))
 
         assert "Import geslaagd" in response.content.decode()
         assert Assignment.objects.count() == 1
 
-    def test_utf8_bom_is_stripped(self):
-        response = self.upload(b"\xef\xbb\xbf" + _csv({}).encode())
+    def test_unreadable_workbook(self):
+        response = self.upload(b"geen excel")
 
-        assert "Import geslaagd" in response.content.decode()
-
-    def test_not_utf8(self):
-        response = self.upload(_csv({"Opdracht - omschrijving": "café"}).encode("latin-1"))
-
-        assert "geen UTF-8" in response.content.decode()
+        assert "Het bestand is geen geldig Excel-bestand (.xlsx)." in response.content.decode()
 
     def test_no_file(self):
         response = self.client.post(self.url, {})
@@ -809,19 +1001,27 @@ class ImportViewTest(ImportTestCase):
         assert "Geen bestand geüpload" in response.content.decode()
 
     def test_wrong_file_type(self):
-        response = self.upload(b"niets", name="opdrachten.txt")
+        for name in ("opdrachten.txt", "opdrachten.csv"):
+            response = self.upload(_csv({}).encode(), name=name)
 
-        assert "Ongeldig bestandstype" in response.content.decode()
+            assert "Ongeldig bestandstype. Upload een Excel-bestand (.xlsx)." in response.content.decode()
+        assert not Assignment.objects.exists()
+
+    @patch("wies.core.views._common.MAX_UPLOAD_BYTES", 10)
+    def test_too_large(self):
+        response = self.upload(_csv({}))
+
+        assert "Bestand te groot. Upload een Excel-bestand" in response.content.decode()
 
     def test_refused_file_is_an_error_on_the_field(self):
         """The message is wired to the file field, so a screen reader reads it there too (WCAG 3.3.1)."""
         content = self.upload(b"niets", name="opdrachten.txt").content.decode()
 
-        assert re.search(r'<nldd-file-field[^>]*\binvalid unmet="error-csv_file-1"', content)
-        assert re.search(r'<nldd-validation-item id="error-csv_file-1">\s*Ongeldig bestandstype', content)
+        assert re.search(r'<nldd-file-field[^>]*\binvalid unmet="error-import_file-1"', content)
+        assert re.search(r'<nldd-validation-item id="error-import_file-1">\s*Ongeldig bestandstype', content)
         # Only at the field: in the banner too, a screen reader would read it twice.
         assert content.count("Ongeldig bestandstype") == 1
-        assert "Er is niets gewijzigd; de melding staat bij het veld CSV-bestand." in content
+        assert "Er is niets gewijzigd; de melding staat bij het veld Excel-bestand." in content
 
     def test_title_and_focus_name_the_outcome(self):
         """After the POST the page looks the same; the title and the focused banner say what happened."""
@@ -829,12 +1029,12 @@ class ImportViewTest(ImportTestCase):
         assert re.search("<title>\\s*Import mislukt\\s+\u2013\\s+Opdrachten importeren", failed)
         assert re.search(r'<nldd-banner variant="critical"[^>]*data-focus-on-load', failed)
 
-        succeeded = self.upload(_csv({}).encode()).content.decode()
+        succeeded = self.upload(_csv({})).content.decode()
         assert re.search("<title>\\s*Import geslaagd\\s+\u2013", succeeded)
         assert re.search(r'<nldd-banner variant="success"[^>]*data-focus-on-load', succeeded)
         assert "invalid unmet" not in succeeded
 
-        partial = self.upload(_csv({}, {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"}).encode())
+        partial = self.upload(_csv({}, {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"}))
         partial = partial.content.decode()
         assert re.search("<title>\\s*Import gedeeltelijk geslaagd\\s+\u2013", partial)
         assert partial.count("data-focus-on-load") == 1, "only the outcome, not the row errors below it"
@@ -859,7 +1059,7 @@ class ImportViewTest(ImportTestCase):
                 {"Opdracht - naam": "Goed"},
                 {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
                 {"Opdracht - naam": "Ook fout", "Opdracht - einddatum": "nooit"},
-            ).encode()
+            )
         ).content.decode()
 
         self.row_errors_below_banners(content)
@@ -870,10 +1070,10 @@ class ImportViewTest(ImportTestCase):
             r'de opdrachten met een fout zijn overgeslagen\."[^>]*data-focus-on-load',
             content,
         )
-        assert "Download je bestand met de foutmeldingen (CSV)" in content
+        assert "Download je bestand met de foutmeldingen (Excel)" in content
 
     def test_no_valid_opdracht_is_a_failed_import(self):
-        content = self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode()).content.decode()
+        content = self.upload(_csv({"Opdracht - startdatum": "nooit"})).content.decode()
 
         assert 'variant="warning"' not in content
         assert re.search(r'<nldd-banner variant="critical" text="Import mislukt"[^>]*data-focus-on-load', content)
@@ -884,7 +1084,7 @@ class ImportViewTest(ImportTestCase):
         self.row_errors_below_banners(content, first_error="Rij 2:")
 
     def test_counts_leave_out_zeros_and_use_the_singular(self):
-        first = self.upload(_csv({}).encode()).content.decode()
+        first = self.upload(_csv({})).content.decode()
 
         assert "Opdrachten: <strong>1</strong> nieuw</li>" in first
         assert "Aanvragen: niets gewijzigd" in first
@@ -892,14 +1092,14 @@ class ImportViewTest(ImportTestCase):
         assert "<strong>1</strong> nieuwe opdrachtrol aangemaakt" in first
         assert "<strong>2</strong> nieuwe gebruikers aangemaakt" in first
 
-        again = self.upload(_csv({}).encode()).content.decode()
+        again = self.upload(_csv({})).content.decode()
 
         assert "Opdrachten: niets gewijzigd" in again
         assert "nieuwe gebruiker" not in again
         assert "rolnaam" not in again
 
     def test_new_users_are_listed_below_the_banner(self):
-        content = self.upload(_csv({}).encode()).content.decode()
+        content = self.upload(_csv({})).content.decode()
 
         heading = content.index("<h2>Nieuwe gebruikers</h2>")
         assert heading > content.rindex("</nldd-banner>")
@@ -911,8 +1111,7 @@ class ImportViewTest(ImportTestCase):
             _csv(
                 {"Opdracht - naam": "Goed"},
                 {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
-                delimiter=";",
-            ).encode()
+            )
         )
 
         content = response.content.decode()
@@ -920,26 +1119,56 @@ class ImportViewTest(ImportTestCase):
         assert reverse("assignment-import-errors") in content
 
         download = self.client.get(reverse("assignment-import-errors"))
-        assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_fouten.csv"'
-        rows = list(csv.DictReader(StringIO(download.content.decode("utf-8-sig")), delimiter=";"))
+        assert download["Content-Type"] == XLSX
+        assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_fouten.xlsx"'
+        header, *rows = load_workbook(BytesIO(download.content)).active.iter_rows(values_only=True)
+        assert header == (*ASSIGNMENT_IMPORT_COLUMNS, ERROR_COLUMN)
+        rows = [dict(zip(header, row, strict=True)) for row in rows]
         assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout"]
-        assert rows[0][ERROR_COLUMN] == ""
+        assert rows[0][ERROR_COLUMN] in ("", None)
         assert "startdatum" in rows[1][ERROR_COLUMN]
 
+    def test_downloaded_file_keeps_the_values_as_read(self):
+        """A date cell comes back as the text Wies read, so the fixed file reads the same."""
+        values = DEFAULT_ROW | {"Opdracht - startdatum": dt.date(2026, 1, 1), "Opdracht - einddatum": "nooit"}
+        values |= {PROJECT_ID: "", PLACEMENT_ID: 10231}
+        self.upload(_xlsx([list(ASSIGNMENT_IMPORT_COLUMNS), [values[c] for c in ASSIGNMENT_IMPORT_COLUMNS]]))
+
+        download = self.client.get(reverse("assignment-import-errors"))
+
+        header, row = load_workbook(BytesIO(download.content)).active.iter_rows(values_only=True)
+        row = dict(zip(header, row, strict=True))
+        assert row["Opdracht - startdatum"] == "01-01-2026"
+        assert row[PLACEMENT_ID] == "10231"
+
     def test_reuploading_the_downloaded_file_keeps_one_error_column(self):
-        self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}))
         first = self.client.get(reverse("assignment-import-errors"))
         assert first.status_code == 200
-        downloaded = first.content
 
-        self.upload(downloaded)
+        self.upload(first.content)
 
-        header = self.client.get(reverse("assignment-import-errors")).content.decode("utf-8-sig").splitlines()[0]
-        assert header.split(",").count(ERROR_COLUMN) == 1
+        again = self.client.get(reverse("assignment-import-errors"))
+        header = next(load_workbook(BytesIO(again.content)).active.iter_rows(values_only=True))
+        assert header.count(ERROR_COLUMN) == 1
+
+    def test_fixed_download_imports(self):
+        """The intended round trip: download the errors, fix the row, upload the same file."""
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}))
+        workbook = load_workbook(BytesIO(self.client.get(reverse("assignment-import-errors")).content))
+        sheet = workbook.active
+        sheet.cell(row=2, column=ASSIGNMENT_IMPORT_COLUMNS.index("Opdracht - startdatum") + 1, value="01-01-2026")
+        out = BytesIO()
+        workbook.save(out)
+
+        content = self.upload(out.getvalue()).content.decode()
+
+        assert "Import geslaagd" in content
+        assert Assignment.objects.count() == 1
 
     def test_error_download_is_gone_after_a_clean_upload(self):
-        self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
-        self.upload(_csv({}).encode())
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}))
+        self.upload(_csv({}))
 
         assert self.client.get(reverse("assignment-import-errors")).status_code == 404
 
@@ -954,15 +1183,15 @@ class ImportPermissionTest(TestCase):
         self.client.force_login(self.user)
 
     def assert_status(self, status):
-        assert self.client.get(reverse("assignment-import-csv")).status_code == status
-        assert self.client.post(reverse("assignment-import-csv")).status_code == status
+        assert self.client.get(reverse("assignment-import")).status_code == status
+        assert self.client.post(reverse("assignment-import")).status_code == status
         if status == 403:
             assert self.client.get(reverse("assignment-import-errors")).status_code == 403
 
     def test_requires_login(self):
         self.client.logout()
 
-        response = self.client.get(reverse("assignment-import-csv"))
+        response = self.client.get(reverse("assignment-import"))
 
         assert response.status_code == 302
 
