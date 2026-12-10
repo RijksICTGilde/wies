@@ -392,6 +392,7 @@ class ColleagueOverview(_Overview):
         return {
             "name": colleague.name,
             "suborganization": colleague.suborganization,
+            "suborganization_id": colleague.suborganization_id,
             "roles": list(dict.fromkeys(p.service.skill.name for p in placements if p.service.skill)),
             "assignment_text": assignment_text,
             "period_text": _period_text(assignments) if assignments else "",
@@ -498,7 +499,9 @@ class AssignmentOverview(_Overview):
             if key not in seen:
                 seen.add(key)
                 role = row.service.skill.name if row.service.skill else ""
-                teams[row.service.assignment_id].append({"name": row.colleague.name, "role": role})
+                teams[row.service.assignment_id].append(
+                    {"name": row.colleague.name, "role": role, "suborganization_id": row.colleague.suborganization_id}
+                )
 
         cards = []
         for assignment in assignments:

@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- tbd: colleague avatars take the colour of their onderdeel, everywhere a colleague is shown (Wie zit waar?, Bezetting, panels, user admin, profile)
 
 ## 2026-12-09
 

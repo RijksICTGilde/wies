@@ -213,6 +213,7 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
                 {
                     "name": f"{user.first_name} {user.last_name}",
                     "display_name": user.get_full_name() or user.email,
+                    "suborganization_id": colleague.suborganization_id if colleague else None,
                     "email": user.email,
                     "roles": [role_label(group.name) for group in user.groups.all()],
                     "supporting_text": " · ".join(part for part in [user.email, *profile] if part),

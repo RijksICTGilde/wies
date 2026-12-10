@@ -19,7 +19,7 @@ empty sidebar #}
     <nldd-list dividers="never" accessible-label="Profiel">
     <nldd-list-item>
     <nldd-cell>
-    <nldd-avatar size="48" name="{{ user.get_full_name() or user.email }}" decorative></nldd-avatar>
+    <nldd-avatar size="48" name="{{ user.get_full_name() or user.email }}" decorative{{ avatar_colour(colleague.suborganization_id if colleague else none) }}></nldd-avatar>
     </nldd-cell>
     <nldd-spacer-cell size="12"></nldd-spacer-cell>
     <nldd-title-cell size="display-3" text="{{ user.get_full_name() or 'Mijn profiel' }}">
