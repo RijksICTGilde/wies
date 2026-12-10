@@ -10,6 +10,8 @@ today (`load_dummy_data --profile base`), so — unlike the old fixed-date fixtu
 in the shape a consultancy demo needs.
 """
 
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
@@ -18,6 +20,8 @@ from django.utils import timezone
 from wies.core.models import SUBGROEP_CATEGORY, Assignment, Colleague, LabelCategory, Placement
 from wies.core.roles import ROLE_BUSINESS_MANAGER, ROLE_CONSULTANT, ROLE_USER_ADMIN
 from wies.core.services.occupancy import colleague_occupancy
+from wies.core.services.placements import create_assignments_from_csv
+from wies.core.tests.role_helpers import make_business_manager_user
 
 User = get_user_model()
 
@@ -61,6 +65,12 @@ class BaseDummyDataFixtureTest(TestCase):
         share = placed / len(rows)
         assert 0.5 <= share <= 0.85, f"{placed}/{len(rows)} placed ({share:.0%})"
 
+    def test_some_colleagues_have_no_placement_at_all_including_a_business_manager(self):
+        """Wie zit waar? shows them as a "Nu geen opdracht" card; the demo has to have one."""
+        unplaced = Colleague.objects.filter(placements__isnull=True)
+        assert unplaced.filter(user__groups__name=ROLE_CONSULTANT).exists()
+        assert unplaced.filter(user__groups__name=ROLE_BUSINESS_MANAGER).exists()
+
     def test_the_timeline_shows_both_urgency_bands(self):
         """A demo that only ever renders one colour proves nothing about the other."""
         rows = colleague_occupancy(timezone.now().date())
@@ -98,3 +108,15 @@ class BaseDummyDataFixtureTest(TestCase):
         call_command("load_dummy_data", "--profile", "base", verbosity=0)
         assert Colleague.objects.count() == 50
         assert Colleague.objects.filter(user__isnull=True).count() == 0
+
+    def test_the_import_example_csv_imports_without_errors(self):
+        """The example on /opdrachten/importeren is the first file people try; on a
+        fresh environment it must land without a single error. ``just setup`` runs
+        ``setup`` (the merken) besides the base data."""
+        call_command("setup", verbosity=0)
+        creator = make_business_manager_user()
+        example = Path(__file__).resolve().parents[1] / "static" / "opdracht_import_voorbeeld.csv"
+
+        result = create_assignments_from_csv(creator, example.read_text(encoding="utf-8"))
+
+        assert result["success"] is True, result["errors"]

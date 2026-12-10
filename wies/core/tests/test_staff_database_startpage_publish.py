@@ -3,6 +3,8 @@
 The action shares the page's staff gate and its "Recente taken" list.
 """
 
+from datetime import UTC, datetime
+
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -110,6 +112,16 @@ class TaskListRenderingTest(TestCase):
         )
         body = self.client.get(reverse("staff-database")).content.decode()
         assert 'text="ODI startpagina publiceren"' in body
+
+    @override_settings(STAFF_EMAILS=[STAFF_EMAIL])
+    def test_task_time_is_dutch_local_time(self):
+        self.client.force_login(make_staff_user())
+        task = Task.objects.create(command=STARTPAGE_PUBLISH_COMMAND, status="pending", timeout_minutes=15)
+        Task.objects.filter(pk=task.pk).update(created_at=datetime(2026, 12, 3, 15, 15, 29, tzinfo=UTC))
+
+        body = self.client.get(reverse("staff-database")).content.decode()
+
+        assert "2026-12-03 16:15:29" in body
 
     @override_settings(STAFF_EMAILS=[STAFF_EMAIL])
     def test_publish_result_reports_release_and_file_count(self):

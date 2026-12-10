@@ -25,7 +25,7 @@ EVERYONE = [
 ]
 BUSINESS_MANAGER = ["bezetting"]
 USER_ADMIN = ["admin-users", "label-admin", "suborganization-admin", "role-matrix"]
-STAFF = ["staff-dashboard", "staff-database"]
+STAFF = ["staff-dashboard", "skill-admin", "staff-database"]
 ALL = EVERYONE + BUSINESS_MANAGER + USER_ADMIN + STAFF
 
 

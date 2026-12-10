@@ -102,8 +102,8 @@ def nested_folder_label(ministry_abbreviation: str, type_label: str) -> str:
 
     One recognizable plain string shared by the picker folder (get_org_tree
     JSON → org_tree.js), its selection token (tree_state.js) and the active
-    chip (_org_chip_data). Plain text so it needs no aria wiring across the
-    web-component shadow boundary.
+    chip (PublicIdFacetsMixin._org_chips). Plain text so it needs no aria wiring
+    across the web-component shadow boundary.
     """
     return f"{ORG_TYPE_PLURAL.get(type_label, type_label)} van {ministry_abbreviation}"
 
@@ -116,6 +116,30 @@ def build_source_url(system_id: str, name: str) -> str:
     slug = re.sub(r"[^\w\-]", "_", name)
     slug = re.sub(r"_+", "_", slug).strip("_")
     return f"https://organisaties.overheid.nl/{system_id}/{slug}/"
+
+
+_SOURCE_URL_SYSTEM_ID = re.compile(r"organisaties\.overheid\.nl/(\d+)(?:/|$)")
+
+
+def organization_for_url(url: str) -> OrganizationUnit | None:
+    """The organization an organisaties.overheid.nl URL points to, or None.
+
+    Matches on the system id in the path, so a missing trailing slash or a slug
+    that differs from ours (``build_source_url`` derives it from the name) still
+    finds the organization.
+    """
+    url = url.strip()
+    match = _SOURCE_URL_SYSTEM_ID.search(url)
+    if match is None:
+        return OrganizationUnit.objects.filter(source_url__in={url, url.rstrip("/"), url.rstrip("/") + "/"}).first()
+    system_id = match.group(1)
+    return (
+        OrganizationUnit.objects.filter(
+            Q(system_id=system_id) | Q(source_url__startswith=f"https://organisaties.overheid.nl/{system_id}/")
+        )
+        .order_by("id")
+        .first()
+    )
 
 
 @dataclass
@@ -812,7 +836,7 @@ def build_org_hierarchy(org_self_counts: Counter[int], excluded_org_ids: list[in
         folder = synthetic_folders.get(key)
         if folder is None:
             # Label the folder with the ministry's abbreviation, same rule as the
-            # chip (_org_chip_data): the abbreviation, else the label as fallback.
+            # chip (PublicIdFacetsMixin._org_chips): the abbreviation, else the label as fallback.
             ministry_abbreviation = (ministry["abbreviations"] or [None])[0] or ministry["label"] or ministry["name"]
             folder = {
                 "id": f"group-{ministry['public_id']}-{main_type}",  # unique + ministry-scoped
@@ -1078,7 +1102,7 @@ def get_org_levels_action(org: OrganizationUnit, base_url: str = "/") -> dict:
     """
     breadcrumb = get_org_breadcrumb(org, base_url)
     levels = [
-        {"text": level["label"], "icon": "stack", "attrs": {"data-href": level["url"]}}
+        {"text": level["label"], "icon": "stack", "attrs": {"href": level["url"]}}
         for level in [breadcrumb, *reversed(breadcrumb["ancestors"])]
     ]
     return {"text": "Bekijk opdrachten", "icon": "stack", "submenu": levels}

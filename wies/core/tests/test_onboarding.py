@@ -7,6 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from wies.core.context_processors import onboarding
+from wies.core.editables.colleague import ColleagueEditables
+from wies.core.inline_edit.display import concurrency_token
 from wies.core.models import Assignment, Colleague, Label, LabelCategory, Placement, Service, Skill
 from wies.core.tests.role_helpers import grant_consultant
 
@@ -67,10 +69,13 @@ class OnboardingWizardRenderTest(TestCase):
         # Header title; the body title is personalized so it doesn't duplicate.
         self.assertContains(response, "Welkom bij Wies")
         self.assertContains(response, "Hoi Tess!")
-        # Welcome step explains the tabs and carries the RIG-only disclaimer.
+        # Welcome step explains the tabs; which opdrachten are missing is the
+        # list's banner to say, not the onboarding's.
         self.assertContains(response, "Wie zit waar?")
         self.assertContains(response, "Aanvragen")
-        self.assertContains(response, "Rijks ICT Gilde (RIG)")
+        self.assertNotContains(response, "Rijks ICT Gilde (RIG)")
+        # A new account is on Wie zit waar? too, without an opdracht (#778).
+        self.assertContains(response, "Zoek op je naam.")
         # Profile step (labels) is present.
         self.assertContains(response, "Vul je profiel aan")
         # A non-placed user has welcome + profile = two steps, no third.
@@ -115,11 +120,8 @@ class OnboardingLabelSaveTest(TestCase):
         return re.compile(r'name="_concurrency_token"\s+value="([^"]*)"')
 
     def _token_for(self, category_id):
-        from wies.core.editables.colleague import ColleagueEditables  # noqa: PLC0415 — test-local
-        from wies.core.views import _concurrency_token  # noqa: PLC0415 — avoids import cycle at module load
-
         spec = ColleagueEditables.resolve_dynamic(f"labels_{category_id}")
-        return _concurrency_token(ColleagueEditables, spec, self.colleague)
+        return concurrency_token(ColleagueEditables, spec, self.colleague)
 
     def _post_labels(self, category_id, label_id, token):
         url = reverse("inline-edit", args=["colleague", self.colleague.public_id, f"labels_{category_id}"])
@@ -246,6 +248,13 @@ class OnboardingAssignmentStepTest(TestCase):
         self.assertContains(response, "mailto:bm@rijksoverheid.nl")
         # Welcome + profile + opdracht = three steps.
         self.assertContains(response, 'data-step="3"')
+
+    def test_taken_have_a_formatted_row_of_their_own(self):
+        self._place_on(description="- **Analyse**\n- Advies")
+        self.client.force_login(self.user)
+        body = self.client.get(reverse("home")).content.decode()
+        assert 'text="Jouw taken"' in body
+        assert "<li><strong>Analyse</strong></li>" in body
 
     def test_assignment_edit_screen_renders_and_saves(self):
         assignment = self._place_on(name="Datateam MinBZK", description="Data engineering")

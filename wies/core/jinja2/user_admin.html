@@ -6,13 +6,12 @@
   <script src="{{ app_asset('js/filter_interactions.js') }}" defer></script>
   <script src="{{ app_asset('js/sidebar_toggle.js') }}" defer></script>
   <script src="{{ app_asset('js/side_panel.js') }}" defer></script>
-  <script src="{{ app_asset('js/user_filter.js') }}" defer></script>
 {% endblock extra_head %}
 {% block sidebar %}
   {% include "parts/admin_sidebar.html" %}
 {% endblock sidebar %}
 {% block content %}
-  <nldd-title size="3">
+  <nldd-title size="display-3">
   <h1>Gebruikers</h1>
   </nldd-title>
   <nldd-spacer size="16" direction="vertical"></nldd-spacer>
@@ -26,7 +25,7 @@
   {# Filters open the sheet at the bottom of this page. #}
   <nldd-toolbar-item slot="end">
   {% include "parts/user_filter_button.html" %}
-  <nldd-menu-item slot="overflow" text="Filters" icon="filter" data-user-filter-open></nldd-menu-item>
+  <nldd-menu-item slot="overflow" text="Filters" icon="filter" data-open-sheet="user-filter-sheet"></nldd-menu-item>
   </nldd-toolbar-item>
   {% include "parts/sort_control.html" %}
   <nldd-toolbar-item slot="end">
@@ -37,10 +36,45 @@
   <nldd-menu-item slot="overflow" text="Nieuwe gebruiker" icon="plus" hx-get="{{ url('user-create') }}" hx-trigger="select" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-menu-item>
   </nldd-toolbar-item>
   </nldd-toolbar>
-  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% if access_request_rows %}
+    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
+    <nldd-title size="display-5">
+    <h2>Toegangsaanvragen ({{ pending_access_request_count(request) }})</h2>
+    </nldd-title>
+    <nldd-spacer size="8" direction="vertical"></nldd-spacer>
+    {# The collection shows the first three and its own "Toon meer" the rest.
+       role=list: nldd-collection sets no role of its own. Both decisions open
+       in the mount the user sheet uses. #}
+    <nldd-collection role="list" aria-label="Open toegangsaanvragen" layout="stack" gap="16" max-items="3" show-load-more translations='{"components.collection.load-more-action": "Toon meer aanvragen"}'>
+    {% for row in access_request_rows %}
+      <nldd-card role="listitem" background="tinted" accessible-label="Toegangsaanvraag van {{ row.name }}">
+      <nldd-container layout="row" gap="12" padding="12" vertical-alignment="center">
+      <nldd-avatar size="40" name="{{ row.name }}" decorative></nldd-avatar>
+      <nldd-rich-text spacing="flat">
+      <p><strong>{{ row.name }}</strong></p>
+      <p class="wies-text-secondary">{{ row.email }} · {{ row.details }}</p>
+      {% if row.motivation %}
+        <p>“{{ row.motivation }}”</p>
+      {% endif %}
+      </nldd-rich-text>
+      </nldd-container>
+      <nldd-container slot="footer" padding="12" padding-top="0">
+      <nldd-button-group size="sm">
+      <nldd-button appearance="secondary" start-icon="person-badge-plus" text="Goedkeuren" accessible-label="{{ row.name }} goedkeuren" hx-get="{{ row.approve_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+      <nldd-button appearance="secondary" start-icon="dismiss-circle" text="Afwijzen" accessible-label="{{ row.name }} afwijzen" hx-get="{{ row.reject_url }}" hx-target="#userFormModal" hx-swap="innerHTML"></nldd-button>
+      </nldd-button-group>
+      </nldd-container>
+      </nldd-card>
+    {% endfor %}
+    </nldd-collection>
+    <nldd-spacer size="24" direction="vertical"></nldd-spacer>
+    {# Otherwise the user list would sit under the heading above. #}
+    <h2 class="wies-visually-hidden">Alle gebruikers</h2>
+  {% else %}
+    <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% endif %}
   {% include "parts/user_results.html" %}
   <div id="userFormModal"></div>
-  {# Filter sheet mount; user_filter.js opens it after the htmx swap. #}
   {# Rendered eagerly: the #filter-form inside is what the search field and chips
      drive. Lazy loading left that form missing until the sheet was opened. #}
   {% include "parts/user_filter_sheet.html" %}

@@ -1,13 +1,20 @@
 import csv
 import datetime as dt
 import logging
+from collections import Counter
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
 
+from wies.core.editables.assignment import AssignmentEditables, sort_organization_rows
+from wies.core.editables.placement import PlacementEditables
+from wies.core.editables.service import ServiceEditables
 from wies.core.models import (
     Assignment,
     AssignmentOrganizationUnit,
@@ -16,11 +23,16 @@ from wies.core.models import (
     Placement,
     Service,
     Skill,
+    Suborganization,
 )
+from wies.core.permission_engine import Verb, has_permission
+from wies.core.roles import may_change_email
 from wies.core.services.events import create_event
-from wies.core.services.organizations import get_excluded_org_ids
-from wies.core.services.suborganizations import get_suborganization_by_name, renamed_column_errors
-from wies.core.services.users import validate_email_domain
+from wies.core.services.inline_edit_save import save_edit_specs
+from wies.core.services.organizations import get_excluded_org_ids, organization_for_url
+from wies.core.services.users import create_user, find_or_create_colleague_for_user, is_allowed_email_domain
+
+User = get_user_model()
 
 logger = logging.getLogger(__name__)
 
@@ -60,233 +72,585 @@ def filter_visible_placements(queryset, today):
     return queryset.filter(started)
 
 
-def _client_organization(url: str, excluded_org_ids: set[int], row_number: int) -> OrganizationUnit | None:
-    """Resolves a CSV client URL to its organization; an unknown URL gives None.
+# The opdracht CSV, by the header the file writes (``opdracht_import_voorbeeld.csv``,
+# ``static/opdracht_import_toelichting.html``). Headers match case-insensitively: the
+# example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
+COL_NAME = "Opdracht - naam"
+COL_DESCRIPTION = "Opdracht - omschrijving"
+COL_OWNER_FIRST_NAME = "Business manager - voornaam"
+COL_OWNER_LAST_NAME = "Business manager - achternaam"
+COL_OWNER_EMAIL = "Business manager - email"
+COL_OWNER_SUBORGANIZATION = "Business manager - onderdeel"
+COL_CLIENT_1 = "Opdrachtgever 1 URL"
+COL_CLIENT_2 = "Opdrachtgever 2 URL"
+COL_CLIENT_3 = "Opdrachtgever 3 URL"
+COL_START_DATE = "Opdracht - startdatum"
+COL_END_DATE = "Opdracht - einddatum"
+COL_PLACEMENT_ID = "Plaatsing - id"
+COL_SKILL = "Consultant - Rol"
+COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
+COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
+COL_COLLEAGUE_EMAIL = "Consultant - email"
+COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Onderdeel"
 
-    An excluded organization (``get_excluded_org_ids``) raises ValueError, which
-    fails the whole import like every other row error.
-    """
-    organization = OrganizationUnit.objects.filter(source_url=url).first()
-    if organization and organization.id in excluded_org_ids:
-        msg = f"Rij {row_number}: deze organisatie kan niet als opdrachtgever worden gebruikt ({url})."
-        raise ValueError(msg)
-    return organization
+ASSIGNMENT_CSV_COLUMNS = (
+    COL_NAME,
+    COL_DESCRIPTION,
+    COL_OWNER_FIRST_NAME,
+    COL_OWNER_LAST_NAME,
+    COL_OWNER_EMAIL,
+    COL_OWNER_SUBORGANIZATION,
+    COL_CLIENT_1,
+    COL_CLIENT_2,
+    COL_CLIENT_3,
+    COL_START_DATE,
+    COL_END_DATE,
+    COL_PLACEMENT_ID,
+    COL_SKILL,
+    COL_COLLEAGUE_FIRST_NAME,
+    COL_COLLEAGUE_LAST_NAME,
+    COL_COLLEAGUE_EMAIL,
+    COL_COLLEAGUE_SUBORGANIZATION,
+)
+
+# The column the error download adds to each row it gives back.
+ERROR_COLUMN = "Fout"
+
+# What the import writes: the OTYS source makes the opdrachten read-only in Wies
+# (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
+# ``source_id`` of the service and its placement. The OTYS API
+# sync (``sync_all_otys_iir_records``) is not scheduled, so nothing else writes it.
+IMPORT_SOURCE = "otys_iir"
+
+# The column limits, from the fields they land in: a longer value would fail the
+# whole import on save instead of the one row. ``_meta`` is Django's documented
+# model-introspection API.
+_SKILL_MAX_LENGTH = Skill._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
+_NAME_MAX_LENGTH = Assignment._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
+_EMAIL_MAX_LENGTH = User._meta.get_field("email").max_length  # noqa: SLF001 (private member access) — see above
+_FIRST_NAME_MAX_LENGTH = User._meta.get_field("first_name").max_length  # noqa: SLF001 (private member access) — see above
+_LAST_NAME_MAX_LENGTH = User._meta.get_field("last_name").max_length  # noqa: SLF001 (private member access) — see above
+# The colleague's name is "<voornaam> <achternaam>", so the two share this limit.
+_FULL_NAME_MAX_LENGTH = Colleague._meta.get_field("name").max_length  # noqa: SLF001 (private member access) — see above
+
+
+@dataclass
+class _Person:
+    first_name: str
+    last_name: str
+    email: str
+    suborganization: Suborganization | None
+
+
+@dataclass
+class _Row:
+    number: int
+    raw: dict[str, str]
+    errors: list[str] = field(default_factory=list)
+    description: str = ""
+    owner: _Person | None = None
+    clients: list[tuple[OrganizationUnit, str]] = field(default_factory=list)
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
+    placement_id: str = ""
+    skill: str = ""
+    colleague: _Person | None = None
+
+
+class _RowValidator:
+    """Turns one CSV row into a ``_Row``, collecting every problem rather than stopping at the first."""
+
+    def __init__(self, creator):
+        self.creator = creator
+        self.excluded_org_ids = get_excluded_org_ids()
+        self.suborganizations: dict[str, Suborganization | None] = {}
+        self.organizations: dict[str, OrganizationUnit | None] = {}
+        self.users: dict[str, bool] = {}
+
+    def row(self, number: int, raw: dict[str, str], value) -> _Row:
+        row = _Row(number=number, raw=raw)
+        if not value(COL_NAME):
+            row.errors.append("de opdrachtnaam ontbreekt")
+        elif len(value(COL_NAME)) > _NAME_MAX_LENGTH:
+            row.errors.append(f"de opdrachtnaam is langer dan {_NAME_MAX_LENGTH} tekens")
+        row.description = value(COL_DESCRIPTION)
+        row.start_date = self._date(row, value(COL_START_DATE), "startdatum")
+        row.end_date = self._date(row, value(COL_END_DATE), "einddatum")
+        if row.start_date and row.end_date and row.end_date < row.start_date:
+            # As the form refuses it (``_validate_period``): imported, it could not be fixed in Wies.
+            row.errors.append("de einddatum ligt voor de startdatum")
+        row.owner = self._person(
+            row,
+            "business manager",
+            value(COL_OWNER_FIRST_NAME),
+            value(COL_OWNER_LAST_NAME),
+            value(COL_OWNER_EMAIL),
+            value(COL_OWNER_SUBORGANIZATION),
+        )
+        for column, role in ((COL_CLIENT_1, "PRIMARY"), (COL_CLIENT_2, "INVOLVED"), (COL_CLIENT_3, "INVOLVED")):
+            organization = self._organization(row, value(column))
+            if organization is not None:
+                row.clients.append((organization, role))
+        row.skill = value(COL_SKILL)
+        if len(row.skill) > _SKILL_MAX_LENGTH:
+            row.errors.append(f"de rol '{row.skill}' is langer dan {_SKILL_MAX_LENGTH} tekens")
+        row.colleague = self._person(
+            row,
+            "consultant",
+            value(COL_COLLEAGUE_FIRST_NAME),
+            value(COL_COLLEAGUE_LAST_NAME),
+            value(COL_COLLEAGUE_EMAIL),
+            value(COL_COLLEAGUE_SUBORGANIZATION),
+        )
+        row.placement_id = value(COL_PLACEMENT_ID)
+        consultant_columns = (COL_COLLEAGUE_FIRST_NAME, COL_COLLEAGUE_LAST_NAME, COL_COLLEAGUE_EMAIL)
+        if not row.placement_id and (row.skill or any(value(column) for column in consultant_columns)):
+            row.errors.append("het plaatsing-id ontbreekt")
+        return row
+
+    @staticmethod
+    def _date(row: _Row, text: str, label: str) -> dt.date | None:
+        if not text:
+            return None
+        try:
+            return parse_date_dmy(text)
+        except ValueError:
+            row.errors.append(f"ongeldige {label} '{text}', gebruik DD-MM-JJJJ")
+            return None
+
+    def _person(self, row: _Row, label: str, first_name, last_name, email, suborganization_name) -> _Person | None:
+        suborganization = self._suborganization(row, suborganization_name)
+        if not email:
+            if first_name or last_name:
+                row.errors.append(f"het e-mailadres van de {label} ontbreekt")
+            return None
+        problems = []
+        try:
+            validate_email(email)
+        except ValidationError:
+            problems.append(f"ongeldig e-mailadres '{email}' bij de {label}")
+        else:
+            if not is_allowed_email_domain(email):
+                problems.append(f"het e-mailadres '{email}' van de {label} is geen overheidsadres")
+            # Guards creating an account only: an existing one is linked as it is
+            # (``_colleague_with_user``), so an Applicatiebeheerder on the file is fine.
+            elif not may_change_email(self.creator, "", email) and not self._has_user(email):
+                problems.append(f"alleen een applicatiebeheerder mag een gebruiker toevoegen op '{email}'")
+        if len(email) > _EMAIL_MAX_LENGTH:
+            problems.append(f"het e-mailadres van de {label} is langer dan {_EMAIL_MAX_LENGTH} tekens")
+        if not first_name or not last_name:
+            problems.append(f"voornaam en achternaam van de {label} zijn verplicht als het e-mailadres is ingevuld")
+        elif len(first_name) > _FIRST_NAME_MAX_LENGTH:
+            problems.append(f"de voornaam van de {label} is langer dan {_FIRST_NAME_MAX_LENGTH} tekens")
+        elif len(last_name) > _LAST_NAME_MAX_LENGTH:
+            problems.append(f"de achternaam van de {label} is langer dan {_LAST_NAME_MAX_LENGTH} tekens")
+        elif len(f"{first_name} {last_name}") > _FULL_NAME_MAX_LENGTH:
+            problems.append(
+                f"voornaam en achternaam van de {label} zijn samen langer dan {_FULL_NAME_MAX_LENGTH - 1} tekens"
+            )
+        row.errors.extend(problems)
+        if problems:
+            return None
+        return _Person(first_name, last_name, email, suborganization)
+
+    def _has_user(self, email: str) -> bool:
+        key = email.lower()
+        if key not in self.users:
+            self.users[key] = User.objects.filter(email__iexact=email).exists()
+        return self.users[key]
+
+    def _suborganization(self, row: _Row, name: str) -> Suborganization | None:
+        if not name:
+            return None
+        key = name.lower()
+        if key not in self.suborganizations:
+            self.suborganizations[key] = Suborganization.objects.filter(name__iexact=name).first()
+        if self.suborganizations[key] is None:
+            row.errors.append(f"onbekend onderdeel '{name}'")
+        return self.suborganizations[key]
+
+    def _organization(self, row: _Row, url: str) -> OrganizationUnit | None:
+        if not url:
+            return None
+        if url not in self.organizations:
+            self.organizations[url] = organization_for_url(url)
+        organization = self.organizations[url]
+        if organization is None:
+            row.errors.append(f"onbekende opdrachtgever '{url}'")
+            return None
+        if organization.id in self.excluded_org_ids:
+            row.errors.append(f"deze organisatie kan niet als opdrachtgever worden gebruikt ({url})")
+            return None
+        return organization
+
+
+def _read_assignment_csv(csv_content: str):
+    """``(delimiter, header lookup, rows)`` of the file, or a list of errors when it can't be read at all."""
+    # The header is ours and holds no free text, so it alone says the delimiter. Sniffing
+    # the content guessed wrong on a quoted field with a comma (the error file's "Fout"
+    # column), and differently per Python patch release. A file that is no opdracht CSV
+    # fails on the missing columns below.
+    header = csv_content.split("\n", 1)[0]
+    delimiter = ";" if header.count(";") > header.count(",") else ","
+    reader = csv.DictReader(StringIO(csv_content), delimiter=delimiter)
+    if not reader.fieldnames:
+        return ["Het CSV-bestand is leeg of heeft geen kolomnamen."]
+    present = {(name or "").strip().lower(): name for name in reader.fieldnames}
+    missing = [column for column in ASSIGNMENT_CSV_COLUMNS if column.lower() not in present]
+    if missing:
+        return [f"Het CSV-bestand mist kolommen: {', '.join(missing)}."]
+    headers = {column: present[column.lower()] for column in ASSIGNMENT_CSV_COLUMNS}
+    return delimiter, reader.fieldnames, headers, list(reader)
 
 
 def create_assignments_from_csv(creator, csv_content: str, request=None):
-    """Creates colleagues, assignments, services and placements from CSV.
+    """Brings the imported opdrachten in line with the CSV.
 
-    Required columns: assignment_name, assignment_description, assignment_owner,
-    assignment_owner_email, assignment_start_date, assignment_end_date,
-    service_skill, placement_colleague_name, placement_colleague_email.
+    Rows sharing an opdracht name form one opdracht (details from its first row).
+    The plaatsing-id matches rows across uploads: known ids update, new ones are
+    created, missing ones are deleted (with their opdracht once empty).
 
-    Optional: client_1_url (PRIMARY client) and client_2_url / client_3_url
-    (INVOLVED clients), all organisaties.overheid.nl URLs; owner_suborganization and
-    colleague_suborganization set the suborganization on newly created colleagues.
+    An opdracht with a faulty row is skipped as a whole; ``annotated_rows`` then
+    holds the full file with an ``ERROR_COLUMN`` for download. A file with no valid
+    opdracht changes nothing (``imported: False``), so an earlier import is never
+    wiped. ``new_users`` lists accounts the import created.
     """
-    try:
-        dialect = csv.Sniffer().sniff(csv_content[:1024], delimiters=",;")
-    except csv.Error:
+    read = _read_assignment_csv(csv_content)
+    if isinstance(read, list):
+        return {"success": False, "imported": False, "errors": read, "annotated_rows": []}
+    delimiter, fieldnames, headers, raw_rows = read
+
+    validator = _RowValidator(creator)
+    groups: dict[str, list[_Row]] = {}
+    for number, raw in enumerate(raw_rows, start=2):  # Row 1 is the header.
+
+        def value(column, raw=raw):
+            return (raw.get(headers[column]) or "").strip()
+
+        if not any((v or "").strip() for v in raw.values() if isinstance(v, str)):
+            continue  # Spreadsheets save trailing empty rows; they mean nothing.
+        row = validator.row(number, raw, value)
+        groups.setdefault(value(COL_NAME), []).append(row)
+    if not groups:
         return {
             "success": False,
-            "errors": ["Kon het CSV-formaat niet bepalen. Controleer of het een geldig CSV-bestand is."],
+            "imported": False,
+            "errors": ["Het bestand bevat geen opdrachten."],
+            "annotated_rows": [],
         }
-    csv_reader = csv.DictReader(StringIO(csv_content), delimiter=dialect.delimiter)
+    _flag_duplicate_placement_ids(groups)
+    _flag_conflicting_primary_clients(groups)
 
-    required_columns = {
-        "assignment_name",
-        "assignment_description",
-        "assignment_owner",
-        "assignment_owner_email",
-        "assignment_start_date",
-        "assignment_end_date",
-        "service_skill",
-        "placement_colleague_name",
-        "placement_colleague_email",
+    errors = []
+    reasons: dict[int, str] = {}  # row number → what the error column says
+    valid_groups = {}
+    for name, rows in groups.items():
+        faulty = [row for row in rows if row.errors]
+        if not faulty:
+            valid_groups[name] = rows
+            continue
+        first_faulty = faulty[0].number
+        for row in rows:
+            errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
+            reasons[row.number] = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
+    errors = [message for _, message in sorted(errors, key=lambda error: error[0])]
+    annotated_rows = (
+        [{**raw, ERROR_COLUMN: reasons.get(number, "")} for number, raw in enumerate(raw_rows, start=2)]
+        if reasons
+        else []
+    )
+    annotated = {
+        "annotated_rows": annotated_rows,
+        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
+        "delimiter": delimiter,
     }
-
-    if not csv_reader.fieldnames:
-        return {"success": False, "errors": ["CSV file is leeg of heeft geen headers."]}
-
-    missing_columns = required_columns - set(csv_reader.fieldnames)
-    if missing_columns:
-        return {"success": False, "errors": [f"CSV mist kolommen: {', '.join(missing_columns)}."]}
-
-    renamed_errors = renamed_column_errors(csv_reader.fieldnames)
-    if renamed_errors:
-        return {"success": False, "errors": renamed_errors}
+    if not valid_groups:
+        return {"success": False, "imported": False, "errors": errors, **annotated}
 
     try:
         with transaction.atomic():
-            # Caches name → Suborganization lookups across rows.
-            suborg_mapping = {}
-
-            def resolve_suborganization(suborganization_name):
-                suborganization_name = (suborganization_name or "").strip()
-                if not suborganization_name:
-                    return None
-                if suborganization_name not in suborg_mapping:
-                    suborg_mapping[suborganization_name] = get_suborganization_by_name(suborganization_name)
-                return suborg_mapping[suborganization_name]
-
-            colleagues_created = 0
-            assignments_created = 0
-            services_created = 0
-            placements_created = 0
-            skills_created = 0
-            organizations_linked = 0
-            excluded_org_ids = get_excluded_org_ids()
-            for row_number, row in enumerate(csv_reader, start=2):  # Row 1 is the header.
-                owner_suborg = resolve_suborganization(row.get("owner_suborganization"))
-                colleague_suborg = resolve_suborganization(row.get("colleague_suborganization"))
-
-                assignment_owner_email = row["assignment_owner_email"]
-                if assignment_owner_email != "":
-                    validate_email(assignment_owner_email)
-                    owner = Colleague.objects.filter(email__iexact=assignment_owner_email).order_by("id").first()
-                    if owner is None:
-                        validate_email_domain(assignment_owner_email, user_facing=True)
-                        owner = Colleague.objects.create(
-                            name=row["assignment_owner"],
-                            email=assignment_owner_email,
-                            source="wies",
-                            suborganization=owner_suborg,
-                        )
-                        colleagues_created += 1
-                else:
-                    owner = None
-
-                client_urls = [
-                    (row.get("client_1_url", "").strip(), "PRIMARY"),
-                    (row.get("client_2_url", "").strip(), "INVOLVED"),
-                    (row.get("client_3_url", "").strip(), "INVOLVED"),
-                ]
-
-                start_date_str = row["assignment_start_date"] or ""
-                end_date_str = row["assignment_end_date"] or ""
-                start_date = parse_date_dmy(start_date_str) if start_date_str else None
-                end_date = parse_date_dmy(end_date_str) if end_date_str else None
-
-                assignment, created = Assignment.objects.get_or_create(
-                    source="wies",
-                    name=row["assignment_name"],
-                    defaults={
-                        "start_date": start_date,
-                        "end_date": end_date,
-                        "extra_info": row["assignment_description"],
-                        "owner": owner,
-                    },
-                )
-
-                if created:
-                    assignments_created += 1
-                    create_event(
-                        object_type="Assignment",
-                        action="create",
-                        source="user",
-                        object_id=assignment.id,
-                        user=creator,
-                        request=request,
-                        context={
-                            "assignment_name": assignment.name,
-                        },
-                    )
-
-                for url, role in client_urls:
-                    if not url:
-                        continue
-                    organization = _client_organization(url, excluded_org_ids, row_number)
-                    if organization and not assignment.organizations.filter(id=organization.id).exists():
-                        AssignmentOrganizationUnit.objects.create(
-                            assignment=assignment, organization=organization, role=role
-                        )
-                        organizations_linked += 1
-
-                skill = row["service_skill"]
-                if skill != "":
-                    skill, created = Skill.objects.update_or_create(
-                        name=skill,
-                    )
-
-                    if created:
-                        skills_created += 1
-                else:
-                    skill = None
-
-                colleague_email = (row["placement_colleague_email"] or "").strip()
-                if colleague_email:
-                    validate_email(colleague_email)
-                    colleague = Colleague.objects.filter(email__iexact=colleague_email).order_by("id").first()
-                    if colleague is None:
-                        validate_email_domain(colleague_email, user_facing=True)
-                        colleague = Colleague.objects.create(
-                            name=row["placement_colleague_name"],
-                            email=colleague_email,
-                            source="wies",
-                            suborganization=colleague_suborg,
-                        )
-                        colleagues_created += 1
-
-                    existing_placement = Placement.objects.filter(
-                        colleague=colleague,
-                        service__assignment=assignment,
-                        service__skill=skill,
-                        service__source="wies",
-                        source="wies",
-                    ).first()
-                    if existing_placement is not None:
-                        service = existing_placement.service
-                    else:
-                        service = Service.objects.create(
-                            assignment=assignment,
-                            skill=skill,
-                            source="wies",
-                        )
-                        services_created += 1
-
-                    _, created = Placement.objects.get_or_create(
-                        colleague=colleague,
-                        service=service,
-                        source="wies",
-                    )
-                    if created:
-                        placements_created += 1
-                else:
-                    service = Service.objects.filter(
-                        assignment=assignment,
-                        skill=skill,
-                        source="wies",
-                        placements__isnull=True,
-                    ).first()
-                    if service is None:
-                        Service.objects.create(
-                            assignment=assignment,
-                            skill=skill,
-                            source="wies",
-                        )
-                        services_created += 1
-
-    except ValueError as e:
-        return {"success": False, "errors": [str(e)]}
-    except ValidationError as e:
-        return {"success": False, "errors": [str(e)]}
-    except (DataError, IntegrityError, csv.Error) as e:
+            counts, new_users = _sync_imported_assignments(creator, valid_groups, request)
+    except (DataError, IntegrityError, ValidationError, ValueError) as e:
         logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
         return {
             "success": False,
-            "errors": ["Er ging iets mis bij het verwerken van het bestand. Controleer de waarden in het CSV-bestand."],
+            "imported": False,
+            "errors": ["Wies kon het bestand niet verwerken. Er is niets gewijzigd; de vorige import staat er nog."],
+            "annotated_rows": [],
         }
+
+    return {
+        "success": not errors,
+        "imported": True,
+        **counts,
+        "new_users": new_users,
+        "errors": errors,
+        **annotated,
+    }
+
+
+def _flag_duplicate_placement_ids(groups: dict[str, list[_Row]]) -> None:
+    """A plaatsing-id names one record, so one on two rows is an error on both."""
+    rows_by_id: dict[str, list[_Row]] = {}
+    for rows in groups.values():
+        for row in rows:
+            if row.placement_id:
+                rows_by_id.setdefault(row.placement_id, []).append(row)
+    for placement_id, rows in rows_by_id.items():
+        if len(rows) == 1:
+            continue
+        for row in rows:
+            others = ", ".join(str(other.number) for other in rows if other is not row)
+            row.errors.append(f"plaatsing-id '{placement_id}' staat ook op rij {others}")
+
+
+def _flag_conflicting_primary_clients(groups: dict[str, list[_Row]]) -> None:
+    """An opdracht has one primary opdrachtgever, so a later row naming another in ``COL_CLIENT_1`` is an error."""
+    for rows in groups.values():
+        first: tuple[_Row, OrganizationUnit] | None = None
+        for row in rows:
+            primary = next((organization for organization, role in row.clients if role == "PRIMARY"), None)
+            if primary is None:
+                continue
+            if first is None:
+                first = (row, primary)
+            elif primary.id != first[1].id:
+                row.errors.append(
+                    f"een andere '{COL_CLIENT_1}' dan op rij {first[0].number}; "
+                    "een opdracht heeft één primaire opdrachtgever"
+                )
+
+
+def _claim_assignment(rows: list[_Row], services: dict[str, Service], claimed: set[int]) -> Assignment | None:
+    """The imported opdracht most of these rows' plaatsingen sit on, unless an earlier opdracht in the file took it."""
+    found: dict[int, Assignment] = {}
+    votes: Counter[int] = Counter()
+    for row in rows:
+        service = services.get(row.placement_id)
+        if service is not None and service.assignment_id not in claimed:
+            found[service.assignment_id] = service.assignment
+            votes[service.assignment_id] += 1
+    if not votes:
+        return None
+    return found[votes.most_common(1)[0][0]]
+
+
+def _organization_rows(rows: list[_Row]) -> list[dict]:
+    """The opdracht's clients as ``AssignmentEditables.organizations`` saves them; an org keeps its first role."""
+    seen = {}
+    for row in rows:
+        for organization, role in row.clients:
+            seen.setdefault(organization.id, {"organization": organization, "role": role})
+    return sort_organization_rows(seen.values())
+
+
+def _sync_imported_assignments(creator, groups: dict[str, list[_Row]], request) -> tuple[dict[str, int], list[dict]]:
+    """Updates, creates and deletes the imported opdrachten so they match ``groups``.
+
+    Updates go through ``save_edit_specs``, like an edit in the UI: a field whose
+    value is unchanged is not written and leaves no event. Returns the counts and
+    the users it made, by name.
+    """
+    counts = dict.fromkeys(
+        (
+            "assignments_created",
+            "assignments_updated",
+            "assignments_deleted",
+            "placements_created",
+            "placements_updated",
+            "placements_deleted",
+            "open_services_created",
+            "open_services_updated",
+            "open_services_deleted",
+            "users_created",
+            "skills_created",
+        ),
+        0,
+    )
+
+    services = {
+        service.source_id: service
+        for service in Service.objects.filter(source=IMPORT_SOURCE)
+        .exclude(source_id="")
+        .select_related("assignment", "skill")
+        .prefetch_related("placements__colleague")
+    }
+
+    colleagues: dict[str, Colleague] = {}
+    new_users: list[dict] = []
+
+    def colleague_for(person: _Person) -> Colleague:
+        key = person.email.lower()
+        if key not in colleagues:
+            colleague, created = _colleague_with_user(creator, person, request)
+            colleagues[key] = colleague
+            counts["users_created"] += created
+            if created:
+                new_users.append({"name": colleague.name, "email": person.email})
+        return colleagues[key]
+
+    skills: dict[str, Skill] = {}
+
+    def skill_for(name: str) -> Skill | None:
+        if not name:
+            return None
+        if name not in skills:
+            skills[name], created = Skill.objects.get_or_create(name=name)
+            counts["skills_created"] += created
+        return skills[name]
+
+    claimed: set[int] = set()
+    kept_services: set[int] = set()
+    for name, rows in groups.items():
+        first = rows[0]
+        fields = {
+            "name": name,
+            "extra_info": first.description,
+            "start_date": first.start_date,
+            "end_date": first.end_date,
+            "owner": colleague_for(first.owner) if first.owner else None,
+            "organizations": _organization_rows(rows),
+        }
+        assignment = _claim_assignment(rows, services, claimed)
+        if assignment is None:
+            assignment = _create_imported_assignment(creator, fields, request)
+            counts["assignments_created"] += 1
+        else:
+            specs = [
+                (AssignmentEditables, spec, assignment)
+                for spec in (
+                    AssignmentEditables.name,
+                    AssignmentEditables.extra_info,
+                    AssignmentEditables.period,
+                    AssignmentEditables.owner,
+                    AssignmentEditables.organizations,
+                )
+            ]
+            counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
+        claimed.add(assignment.id)
+
+        for row in rows:
+            if not row.skill and row.colleague is None:
+                continue
+            skill = skill_for(row.skill)
+            colleague = colleague_for(row.colleague) if row.colleague else None
+            kind = "placements" if colleague else "open_services"
+            service = services.get(row.placement_id)
+            if service is None:
+                service = Service.objects.create(
+                    assignment=assignment, skill=skill, source=IMPORT_SOURCE, source_id=row.placement_id
+                )
+                if colleague:
+                    Placement.objects.create(
+                        colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=row.placement_id
+                    )
+                counts[f"{kind}_created"] += 1
+            elif _sync_service(creator, service, assignment, skill, colleague, request):
+                counts[f"{kind}_updated"] += 1
+            kept_services.add(service.id)
+
+    for service in Service.objects.filter(source=IMPORT_SOURCE).exclude(id__in=kept_services):
+        counts["placements_deleted" if service.placements.exists() else "open_services_deleted"] += 1
+        service.delete()
+
+    for assignment in Assignment.objects.filter(source=IMPORT_SOURCE).exclude(id__in=claimed).only("id", "name"):
+        assignment_id, name = assignment.id, assignment.name
+        assignment.delete()
+        create_event(
+            object_type="Assignment",
+            action="delete",
+            source="user",
+            object_id=assignment_id,
+            user=creator,
+            request=request,
+            context={"assignment_name": name, "reason": "opdrachtimport"},
+        )
+        counts["assignments_deleted"] += 1
+
+    return counts, sorted(new_users, key=lambda user: user["name"].lower())
+
+
+def _create_imported_assignment(creator, fields: dict, request) -> Assignment:
+    assignment = Assignment.objects.create(
+        source=IMPORT_SOURCE,
+        name=fields["name"],
+        extra_info=fields["extra_info"],
+        start_date=fields["start_date"],
+        end_date=fields["end_date"],
+        owner=fields["owner"],
+    )
+    create_event(
+        object_type="Assignment",
+        action="create",
+        source="user",
+        object_id=assignment.id,
+        user=creator,
+        request=request,
+        context={"assignment_name": assignment.name},
+    )
+    for row in fields["organizations"]:
+        AssignmentOrganizationUnit.objects.create(
+            assignment=assignment, organization=row["organization"], role=row["role"]
+        )
+    return assignment
+
+
+def _sync_service(creator, service: Service, assignment: Assignment, skill, colleague, request) -> bool:
+    """Brings an imported service and its placement in line with its row; True when anything changed."""
+    changed = False
+    if service.assignment_id != assignment.id:
+        # Not an Editable: in the UI a service never changes opdracht, in the file a row can.
+        service.assignment = assignment
+        service.save(update_fields=["assignment"])
+        changed = True
+    changed |= save_edit_specs(
+        request, [(ServiceEditables, ServiceEditables.skill, service)], {"skill": skill}, user=creator
+    )
+    placement = next(iter(service.placements.all()), None)
+    if colleague is None:
+        if placement is not None:
+            placement.delete()
+            changed = True
+    elif placement is None:
+        Placement.objects.create(
+            colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=service.source_id
+        )
+        changed = True
     else:
-        return {
-            "success": True,
-            "colleagues_created": colleagues_created,
-            "assignments_created": assignments_created,
-            "services_created": services_created,
-            "skills_created": skills_created,
-            "organizations_linked": organizations_linked,
-            "placements_created": placements_created,
-            "errors": [],
-        }
+        mirror = PlacementEditables.audit_mirror
+        with mirror(placement, creator, request) if mirror else nullcontext():
+            changed |= save_edit_specs(
+                request,
+                [(PlacementEditables, PlacementEditables.colleague, placement)],
+                {"colleague": colleague},
+                user=creator,
+            )
+    return changed
+
+
+def _colleague_with_user(creator, person: _Person, request) -> tuple[Colleague, bool]:
+    """The person's colleague, linked to a user; a new user when the address has none.
+
+    A new user gets no role. An existing one is left as it is: no role, name or onderdeel
+    changes, only a colleague linked when it has none yet.
+    """
+    user = User.objects.filter(email__iexact=person.email).first()
+    if user is None:
+        user = create_user(
+            creator,
+            first_name=person.first_name,
+            last_name=person.last_name,
+            email=person.email,
+            suborganization=person.suborganization,
+            groups=[],
+            request=request,
+        )
+        return Colleague.objects.get(user=user), True
+    colleague = Colleague.objects.filter(user=user).first()
+    if colleague is None:
+        colleague = find_or_create_colleague_for_user(user, user.first_name, user.last_name, user.email, source="wies")
+    return colleague, False
 
 
 def placement_edit_specs(placement, user, only=None):
@@ -299,10 +663,6 @@ def placement_edit_specs(placement, user, only=None):
     ``only`` (a spec name) narrows it to one field, as with the assignment. "Rol"
     covers two specs, since the role and its description share a row.
     """
-    from wies.core.editables.placement import PlacementEditables  # noqa: PLC0415 — avoids import cycle
-    from wies.core.editables.service import ServiceEditables  # noqa: PLC0415
-    from wies.core.permission_engine import Verb, has_permission  # noqa: PLC0415
-
     service = placement.service
     candidates = [
         (ServiceEditables, ServiceEditables.skill, service),
@@ -320,11 +680,6 @@ def placement_edit_specs(placement, user, only=None):
 
 def save_placement_edit(request, placement, specs, cleaned_data):
     """Saves all specs in one transaction, with the same audit events as inline edit."""
-    from contextlib import nullcontext  # noqa: PLC0415 (import not at top level) — only used here
-
-    from wies.core.editables.placement import PlacementEditables  # noqa: PLC0415 — avoids import cycle
-    from wies.core.services.inline_edit_save import save_edit_specs  # noqa: PLC0415 — avoids import cycle
-
     # A placement change has no audit type of its own; audit_mirror mirrors it as a
     # "Team" event on the assignment timeline, like the inline-edit flow (#393).
     mirror = PlacementEditables.audit_mirror

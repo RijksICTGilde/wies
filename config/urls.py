@@ -20,64 +20,69 @@ from django.contrib.auth.decorators import login_not_required
 from django.urls import include, path
 from django.views.generic import RedirectView
 
-from wies.core.views import (
-    AssignmentListView,
-    PlacementListView,
-    UserListView,
+from wies.core.views.access_requests import (
+    access_request_approve,
+    access_request_create,
+    access_request_reject,
+)
+from wies.core.views.assignments import (
+    AanvraagListView,
     assignment_create_sheet,
     assignment_delete,
     assignment_edit_view,
-    assignment_events_partial,
     assignment_import_csv,
+    assignment_import_errors,
     assignment_member_delete_view,
     assignment_member_edit_view,
+)
+from wies.core.views.bezetting import bezetting
+from wies.core.views.client_picker import client_modal
+from wies.core.views.events import assignment_events_partial
+from wies.core.views.inline_edit import inline_edit_view
+from wies.core.views.labels import label_admin, label_category_delete, label_category_manage, label_delete, label_form
+from wies.core.views.pages import (
     beveiliging,
-    bezetting,
-    client_modal,
     contact,
-    contract_period_add,
-    contract_period_delete,
-    contract_period_edit,
-    delete_error,
     error_400,
     error_403,
     error_404,
     error_500,
-    error_detail,
-    error_table,
     faq,
     handleiding,
-    inline_edit_view,
-    label_admin,
-    label_category_delete,
-    label_category_manage,
-    label_delete,
-    label_form,
     no_access,
+    privacy,
+    robots_txt,
+    sitemap,
+    toegankelijkheid,
+    toegankelijkheid_onderzoek,
+)
+from wies.core.views.placements import PlacementOverviewView, placement_edit_view
+from wies.core.views.profile import (
     onboarding_assignment_edit,
     onboarding_complete,
-    placement_edit_view,
-    privacy,
     profile_labels_edit,
     profile_name_edit,
-    robots_txt,
-    role_matrix,
-    search_suggestions,
-    sitemap,
-    staff_dashboard,
-    staff_database,
+    user_profile,
+    user_theme,
+)
+from wies.core.views.search import search_suggestions
+from wies.core.views.skills import skill_admin, skill_create, skill_delete, skill_merge, skill_rename
+from wies.core.views.staff import delete_error, error_detail, error_table, role_matrix, staff_dashboard, staff_database
+from wies.core.views.suborganizations import (
     suborganization_admin,
     suborganization_create,
     suborganization_delete,
     suborganization_edit,
-    toegankelijkheid,
-    toegankelijkheid_onderzoek,
+)
+from wies.core.views.users import (
+    UserListView,
+    contract_period_add,
+    contract_period_delete,
+    contract_period_edit,
     user_create,
     user_delete,
     user_edit,
     user_import_csv,
-    user_profile,
-    user_theme,
 )
 from wies.rijksauth.views import auth, login, logout
 
@@ -93,15 +98,17 @@ urlpatterns = [
         name="security-txt",
     ),
     # Wies
-    path("", PlacementListView.as_view(), name="home"),
+    path("", PlacementOverviewView.as_view(), name="home"),
     path("inloggen/", login, name="login"),
-    path("geen-toegang/", no_access),
+    path("geen-toegang/", no_access, name="no-access"),
+    path("geen-toegang/aanvragen/", access_request_create, name="access-request-create"),
     path("uitloggen/", logout, name="logout"),
     path("auth/", auth, name="auth"),
-    path("aanvragen/", AssignmentListView.as_view(), name="assignment-list"),
+    path("aanvragen/", AanvraagListView.as_view(), name="assignment-list"),
     path("opdrachten/", RedirectView.as_view(pattern_name="assignment-list", query_string=True)),
     path("opdrachten/invoeren/", assignment_create_sheet, name="assignment-create-sheet"),
     path("opdrachten/importeren/", assignment_import_csv, name="assignment-import-csv"),
+    path("opdrachten/importeren/fouten.csv", assignment_import_errors, name="assignment-import-errors"),
     path("opdrachten/<uuid:public_id>/events/", assignment_events_partial, name="assignment-events-partial"),
     path("opdrachten/<uuid:public_id>/verwijderen/", assignment_delete, name="assignment-delete"),
     path(
@@ -116,6 +123,12 @@ urlpatterns = [
     path("beheer/gebruikers/<uuid:public_id>/bewerken/", user_edit, name="user-edit"),
     path("beheer/gebruikers/<uuid:public_id>/verwijderen/", user_delete, name="user-delete"),
     path("beheer/gebruikers/importeren/", user_import_csv, name="user-import-csv"),
+    path(
+        "beheer/toegangsaanvragen/<uuid:public_id>/goedkeuren/",
+        access_request_approve,
+        name="access-request-approve",
+    ),
+    path("beheer/toegangsaanvragen/<uuid:public_id>/afwijzen/", access_request_reject, name="access-request-reject"),
     path("beheer/labels/", label_admin, name="label-admin"),
     path("beheer/labels/categorieen/", label_category_manage, name="label-category-manage"),
     path("beheer/labels/categorie/<uuid:public_id>/verwijderen/", label_category_delete, name="label-category-delete"),
@@ -127,6 +140,11 @@ urlpatterns = [
     path("beheer/onderdelen/<uuid:public_id>/bewerken/", suborganization_edit, name="suborganization-edit"),
     path("beheer/onderdelen/<uuid:public_id>/verwijderen/", suborganization_delete, name="suborganization-delete"),
     path("beheer/rollen/", role_matrix, name="role-matrix"),
+    path("beheer/opdrachtrollen/", skill_admin, name="skill-admin"),
+    path("beheer/opdrachtrollen/toevoegen/", skill_create, name="skill-create"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/", skill_rename, name="skill-rename"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/samenvoegen/", skill_merge, name="skill-merge"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/verwijderen/", skill_delete, name="skill-delete"),
     path("beheer/statistieken/", staff_dashboard, name="staff-dashboard"),
     path("beheer/statistieken/foutmeldingen/", error_table, name="error-table"),
     path("beheer/statistieken/fout/<uuid:public_id>/", error_detail, name="error-detail"),

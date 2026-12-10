@@ -1,8 +1,10 @@
+import dataclasses
 import logging
 from datetime import timedelta
 from typing import NamedTuple
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
@@ -15,7 +17,16 @@ from wies.core.editables.service import ServiceEditables
 from wies.core.editables.user import UserEditables
 
 from .form_mixins import NlddFormMixin
-from .models import HOURS_PER_WEEK_CHOICES, Colleague, ContractPeriod, Label, LabelCategory, Suborganization
+from .models import (
+    HOURS_PER_WEEK_CHOICES,
+    AccessRequest,
+    Colleague,
+    ContractPeriod,
+    Label,
+    LabelCategory,
+    Skill,
+    Suborganization,
+)
 from .querysets import annotate_placement_dates
 from .roles import may_change_email, role_label
 from .services.users import validate_email_domain
@@ -29,6 +40,8 @@ __all__ = [
     "LabelCategoryForm",
     "LabelForm",
     "ServiceForm",
+    "SkillNameForm",
+    "SkillReplaceForm",
     "SuborganizationForm",
     "UserForm",
 ]
@@ -229,6 +242,54 @@ class LabelForm(NlddFormMixin, forms.ModelForm):
         return cleaned
 
 
+class SkillNameForm(NlddFormMixin, forms.ModelForm):
+    """Adds or renames an opdrachtrol. Renaming onto a name that exists already
+    is a merge, so the error points there."""
+
+    class Meta:
+        model = Skill
+        fields = ["name"]
+        labels = {"name": "Naam"}
+        help_texts = {"name": "Maximaal 30 tekens"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The browser would cut a longer name off silently; the server refuses
+        # it instead, so the user sees why.
+        self.fields["name"].widget.attrs.pop("maxlength", None)
+
+    def clean_name(self):
+        new_name = self.cleaned_data["name"]
+        if Skill.objects.filter(name__iexact=new_name).exclude(pk=self.instance.pk).exists():
+            msg = "Er bestaat al een rol met deze naam."
+            if self.instance.pk:
+                msg += " Gebruik 'Samenvoegen' om ze samen te voegen."
+            raise ValidationError(msg)
+        return new_name
+
+
+class SkillReplaceForm(NlddFormMixin, forms.Form):
+    """Picks the opdrachtrol that takes over every use of ``source``: for
+    merging, and for deleting a role that is in use."""
+
+    target = forms.ModelChoiceField(
+        label="Vervangende rol",
+        queryset=Skill.objects.none(),
+        to_field_name="public_id",
+        empty_label=" ",
+        widget=ComboBoxSelect,
+    )
+
+    def __init__(self, *args, source: Skill, label: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["target"].queryset = Skill.objects.exclude(pk=source.pk)
+        if label:
+            self.fields["target"].label = label
+            # The mixin derived the accessible name from the class label during
+            # super().__init__(); keep it in step with the visible one.
+            self.fields["target"].widget.attrs["accessible-label"] = label
+
+
 class RoleChoiceIterator(forms.models.ModelChoiceIterator):
     """Sorts the checkboxes by label: the queryset can only order on ``Group.name``,
     which is a key, so its A-Z is not the reader's."""
@@ -387,6 +448,62 @@ class UserForm(NlddFormMixin, forms.ModelForm):
         return cleaned_data
 
 
+class AccessRequestForm(NlddFormMixin, forms.ModelForm):
+    """What someone without an account fills in to ask for access.
+
+    No email field: the address is the verified one from the login, so nobody can
+    ask on behalf of an address that is not theirs.
+    """
+
+    suborganization = forms.ModelChoiceField(
+        label="Onderdeel",
+        queryset=Suborganization.objects.all(),
+        to_field_name="public_id",
+        required=False,
+        empty_label="Weet ik niet",
+    )
+
+    class Meta:
+        model = AccessRequest
+        fields = ["first_name", "last_name", "suborganization", "motivation"]
+        widgets = {"motivation": forms.Textarea(attrs={"rows": 4})}
+        help_texts = {"motivation": "Bijvoorbeeld je team of je functie."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # WCAG 1.3.5: the requester fills in their own name.
+        self.fields["first_name"].widget.attrs["autocomplete"] = "given-name"
+        self.fields["last_name"].widget.attrs["autocomplete"] = "family-name"
+
+
+class MailCheckboxMixin(forms.Form):
+    """Whether the person gets a mail about what the beheerder just did."""
+
+    send_mail = forms.BooleanField(required=False, initial=True)
+
+    def offer_mail(self, label: str) -> None:
+        """Shown but switched off without a relay, so the beheerder sees no mail goes out."""
+        field = self.fields["send_mail"]
+        field.label = label
+        if not settings.EMAIL_ENABLED:
+            field.label = f"{label} (Wies kan nu geen e-mail versturen)"
+            field.disabled = True
+            field.initial = False
+
+
+class UserCreateForm(MailCheckboxMixin, UserForm):
+    """The new-user sheet, plus the welcome mail."""
+
+
+class AccessRequestRejectForm(MailCheckboxMixin, NlddFormMixin, forms.Form):
+    decision_note = forms.CharField(
+        label="Reden",
+        required=False,
+        max_length=500,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+
 class UserDeleteForm(NlddFormMixin, forms.Form):
     """Asked when deleting a user with a colleague profile: the day the contract
     and the placements end.
@@ -514,13 +631,11 @@ class ServiceForm(NlddFormMixin, forms.Form):
     # A plain ChoiceField (not ModelChoiceField), so the "__new__" sentinel is a
     # valid submitted value; its choices are DB-driven and injected in __init__.
     skill = forms.ChoiceField(label="Rol", choices=(), required=True)
-    description = forms.CharField(
-        label="Taken",
-        help_text="Wat doet deze collega op de opdracht?",
-        max_length=500,
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 2}),
-    )
+    # The help text speaks about the colleague, so it fits this form, not the
+    # consultant's own "Taken wijzigen" that shares the Editable.
+    description = dataclasses.replace(
+        ServiceEditables.description, help_text="Wat doet deze collega op de opdracht?"
+    ).form_field()
     request_description = ServiceEditables.request_description.form_field()
     location = ServiceEditables.location.form_field()
     new_skill_name = forms.CharField(label="Naam nieuwe rol", max_length=30, required=False)

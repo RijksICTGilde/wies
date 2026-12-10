@@ -66,12 +66,14 @@ class AssignmentPanelOrgMenuTest(TestCase):
 
     def test_each_level_links_to_its_own_org_filter(self):
         body = self._panel_body()
-        # Every level filters on its own public_id, not just the leaf.
-        assert f"?org={self.dgbd.public_id}" in body
-        assert f"?org={self.fin.public_id}" in body
+        # Every level filters on its own public_id, not just the leaf. A plain
+        # href: nothing handles a data-href on a menu item any more (#843).
+        assert f'href="/aanvragen/?org={self.dgbd.public_id}"' in body
+        assert f'href="/aanvragen/?org={self.fin.public_id}"' in body
         # The leaf holds no assignments deeper in its subtree, so it filters on
         # org rather than org_self.
-        assert f"?org={self.leaf.public_id}" in body
+        assert f'href="/aanvragen/?org={self.leaf.public_id}"' in body
+        assert "data-href" not in body
 
     def test_leaf_with_deeper_assignments_filters_on_org_self(self):
         # With an assignment below the node, the node stands for "this unit

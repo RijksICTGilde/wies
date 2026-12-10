@@ -16,7 +16,10 @@
   {% else %}
     <nldd-rich-text>
     <h1>Geen toegang</h1>
-    {% if is_allowed_domain %}
+    {% if access %}
+      {# Verified login on an allowed domain: the page offers or tracks a request. #}
+      <p>Je bent ingelogd met <strong>{{ email }}</strong>, maar je hebt nog geen toegang tot Wies.</p>
+    {% elif is_allowed_domain %}
       <p>
         Je bent ingelogd met <strong>{{ email }}</strong>, maar je hebt nog geen toegang tot Wies. Als je werkt voor de
         Rijksorganisatie voor Ontwikkeling, Digitalisering en Innovatie, stuur dan een e-mail naar
@@ -33,12 +36,36 @@
       </p>
     {% endif %}
     </nldd-rich-text>
+    {% if banner %}
+      <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+      <nldd-banner variant="{{ banner.variant }}" {% if banner.icon %}icon="{{ banner.icon }}"{% endif %} text="{{ banner.text }}" supporting-text="{{ banner.supporting_text }}">
+      {% if banner.reason or banner.contact %}
+        <nldd-rich-text>
+        {% if banner.reason %}
+          <p><strong>Reden:</strong> {{ banner.reason }}</p>
+        {% endif %}
+        {% if banner.contact %}
+          <p>Heb je een vraag? Mail naar <a href="mailto:wies-odi@rijksoverheid.nl?subject=Toegang%20Wies">wies-odi@rijksoverheid.nl</a>.</p>
+        {% endif %}
+        </nldd-rich-text>
+      {% endif %}
+      </nldd-banner>
+    {% endif %}
+    {% if request_intro %}
+      <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+      <nldd-rich-text>
+      <p>{{ request_intro }}</p>
+      </nldd-rich-text>
+      <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+      <nldd-button appearance="primary" start-icon="person-badge-plus" text="{{ request_button_text }}" hx-get="{{ url('access-request-create') }}" hx-target="#accessRequestModal" hx-swap="innerHTML"></nldd-button>
+      <div id="accessRequestModal"></div>
+    {% endif %}
     <form novalidate
           action="{{ url('logout') }}"
           method="post"
           style="margin-top: 1rem">
       {{ get_csrf_hidden_input(request) }}
-      <nldd-button appearance="secondary" type="submit" text="Uitloggen en opnieuw proberen"></nldd-button>
+      <nldd-button appearance="secondary" type="submit" text="{{ logout_text }}"></nldd-button>
     </form>
   {% endif %}
   </nldd-container>

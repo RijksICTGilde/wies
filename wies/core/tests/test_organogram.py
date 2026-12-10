@@ -1,5 +1,6 @@
 """Tests for the organisatie weergave of "Wie zit waar?": colleagues in the org tree."""
 
+import html as html_module
 from datetime import timedelta
 
 import pytest
@@ -126,7 +127,7 @@ class TestOrganogramView:
         response = self._tree()
 
         assert response.context_data["org_tree"] == []
-        assert "Geen inzetten gevonden" in response.content.decode()
+        assert "Geen collega's gevonden" in html_module.unescape(response.content.decode())
 
     def test_filters_apply(self):
         developer = Skill.objects.create(name="Ontwikkelaar")
@@ -144,7 +145,7 @@ class TestOrganogramView:
 
         response = self._tree()
 
-        assert response.context_data["paginator"] is None
+        assert response.context_data["next_page_url"] is None
         assert response.context_data["org_tree"][0].colleague_count == 61
 
     def test_name_opens_the_colleague_panel(self):

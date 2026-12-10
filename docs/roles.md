@@ -2,12 +2,12 @@
 
 Wies separates authority by what it lets you do, not by seniority.
 
-| Authority           | Where it lives           | In short                                              |
-| ------------------- | ------------------------ | ----------------------------------------------------- |
-| Applicatiebeheerder | `STAFF_EMAILS` (env var) | the maintenance pages, and nothing functional         |
-| Gebruikersbeheerder | role (Django group)      | users, labels, onderdelen, and keeping contract hours |
-| Business Manager    | role (Django group)      | any wies-sourced opdracht, and reading the hours      |
-| Consultant          | role (Django group)      | being counted in Bezetting                            |
+| Authority           | Where it lives           | In short                                                     |
+| ------------------- | ------------------------ | ------------------------------------------------------------ |
+| Applicatiebeheerder | `STAFF_EMAILS` (env var) | the maintenance pages and opdrachtrollen, nothing functional |
+| Gebruikersbeheerder | role (Django group)      | users, labels, onderdelen, and keeping contract hours        |
+| Business Manager    | role (Django group)      | any wies-sourced opdracht, and reading the hours             |
+| Consultant          | role (Django group)      | being counted in Bezetting                                   |
 
 What each may do is on the page **Beheer > Rollen**, which reads the rules
 themselves.
@@ -17,7 +17,9 @@ the opdracht's name and description and the Taken of their own placement, with o
 without a role. An OR member or another ODI colleague in the team needs no
 Consultant role for that, and should not get one only for that.
 
-The Applicatiebeheerder carries **no** functional rights. An application
+The Applicatiebeheerder carries **no** functional rights on opdrachten. It does
+keep the list of opdrachtrollen (Beheer > Opdrachtrollen: rename, merge, delete),
+which is reference data across every opdracht rather than a right on one. An application
 administrator who also does assignment work holds `Business Manager` as well, and
 can test the app as a normal user by unchecking it and checking it again; both
 steps are recorded as an `Event`.
@@ -72,6 +74,12 @@ future placements of colleagues. So user administration can hand out assignment
 authority. The alternative was to keep it behind the Applicatiebeheerder, which
 would stall onboarding a Business Manager on a deploy-level address list; the team
 chose onboarding.
+
+Open requests are listed above the users on **Beheer > Gebruikers**. Approving one is the same Nieuwe
+gebruiker sheet, prefilled from the request with the address locked, behind the
+same gates plus the rule "Toegangsaanvragen beoordelen". `create_user` closes
+any pending request on the address, so a user added by hand or by CSV answers it
+too.
 
 Granting happens on the user sheet, Wijzigen in the row menu on **Beheer >
 Gebruikers**, behind `rijksauth.change_user`. Nieuwe gebruiker is the same sheet

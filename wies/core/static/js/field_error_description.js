@@ -11,7 +11,7 @@
  * nldd-form-field links that only to an input too.
  *
  * TODO: delete this file once nldd-form-field describes the control that an
- * nldd-validation-list names in `for`. Reported to NLDD; not in 0.8.92. Check:
+ * nldd-validation-list names in `for`. NLDD #415; not in 0.21.1. Check:
  * submit the opdracht form with only a name, and VoiceOver should read "Fout:
  * Voeg minimaal 1 opdrachtgever toe." on the picker button without this script.
  */
@@ -44,8 +44,7 @@ function errorText(control) {
 function helpText(control) {
   if (!control.hasAttribute("data-help-description")) return "";
   var field = control.closest("nldd-form-field");
-  var help = field && field.querySelector("nldd-form-field-help-text");
-  return help ? help.textContent.trim() : "";
+  return field ? (field.getAttribute("help-text") || "").trim() : "";
 }
 
 function describe(control) {

@@ -36,6 +36,7 @@ from django.utils import timezone
 from wies.core.management.task import require_destructive_actions_enabled
 from wies.core.models import (
     SUBGROEP_CATEGORY,
+    AccessRequest,
     Assignment,
     AssignmentOrganizationUnit,
     Colleague,
@@ -94,6 +95,10 @@ CONTRACT_HOURS_WEIGHTS = {36: 50, 32: 25, 40: 15, 24: 10}
 ROLE_HOURS_WEIGHTS = {None: 15, 8: 5, 16: 10, 24: 20, 32: 25, 36: 20, 40: 5}
 SINGLE_PLACEMENT_THRESHOLD = 0.80
 DOUBLE_PLACEMENT_THRESHOLD = 0.95
+# Share of colleagues without any placement at all: 3 of 50 in base, about 6%
+# in full. The "Geen opdracht" cards on Wie zit waar? are more than that, as
+# colleagues with only ended or planned placements show up there too.
+UNPLACED_SHARE = 0.06
 # Share of placements continued by a second placement on the same opdracht, so
 # Bezetting has extensions to show.
 EXTENSION_PROBABILITY = 0.1
@@ -662,112 +667,131 @@ def historic_dates(rng: random.Random, ref: date) -> tuple[date, date]:
 
 # ── Offline organizations (base profile) ─────────────────────────────────────
 # A small, fixed hierarchy so the base profile works without the network sync.
-BASE_MINISTRIES = [
-    ("Algemene Zaken", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1010"),
-    ("Binnenlandse Zaken en Koninkrijksrelaties", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1034"),
-    ("Buitenlandse Zaken", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1013"),
-    ("Defensie", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1018"),
-    ("Economische Zaken", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1045"),
-    ("Financiën", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1090"),
-    ("Infrastructuur en Waterstaat", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1130"),
-    ("Justitie en Veiligheid", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1058"),
-    ("Onderwijs, Cultuur en Wetenschap", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1109"),
-    ("Sociale Zaken en Werkgelegenheid", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1073"),
-    ("Volksgezondheid, Welzijn en Sport", "https://identifier.overheid.nl/tooi/id/ministerie/mnre1025"),
-]
-MINISTRY_ABBREVIATIONS = {
-    "Algemene Zaken": "AZ",
-    "Binnenlandse Zaken en Koninkrijksrelaties": "BZK",
-    "Buitenlandse Zaken": "BZ",
-    "Defensie": "Def",
-    "Economische Zaken": "EZ",
-    "Financiën": "FIN",
-    "Infrastructuur en Waterstaat": "IenW",
-    "Justitie en Veiligheid": "JenV",
-    "Onderwijs, Cultuur en Wetenschap": "OCW",
-    "Sociale Zaken en Werkgelegenheid": "SZW",
-    "Volksgezondheid, Welzijn en Sport": "VWS",
+#
+# system_id is the SysteemId on organisaties.overheid.nl, so a URL from the
+# import's koppeltabel (and every URL in opdracht_import_voorbeeld.csv) finds the
+# base organization. No source_url: that would mark them external and read-only.
+TOOI_MINISTERIE = "https://identifier.overheid.nl/tooi/id/ministerie/"
+TOOI_OORG = "https://identifier.overheid.nl/tooi/id/oorg/"
+BASE_MINISTRIES = {
+    "Algemene Zaken": {"abbreviation": "AZ", "tooi": TOOI_MINISTERIE + "mnre1010", "system_id": "123"},
+    "Binnenlandse Zaken en Koninkrijksrelaties": {
+        "abbreviation": "BZK",
+        "tooi": TOOI_MINISTERIE + "mnre1034",
+        "system_id": "9632",
+    },
+    "Buitenlandse Zaken": {"abbreviation": "BZ", "tooi": TOOI_MINISTERIE + "mnre1013", "system_id": "2515"},
+    "Defensie": {"abbreviation": "Def", "tooi": TOOI_MINISTERIE + "mnre1018", "system_id": "4958"},
+    "Economische Zaken": {"abbreviation": "EZ", "tooi": TOOI_MINISTERIE + "mnre1045", "system_id": "10621"},
+    "Financiën": {"abbreviation": "FIN", "tooi": TOOI_MINISTERIE + "mnre1090", "system_id": "68820"},
+    "Infrastructuur en Waterstaat": {
+        "abbreviation": "IenW",
+        "tooi": TOOI_MINISTERIE + "mnre1130",
+        "system_id": "112773",
+    },
+    "Justitie en Veiligheid": {"abbreviation": "JenV", "tooi": TOOI_MINISTERIE + "mnre1058", "system_id": "11906"},
+    "Onderwijs, Cultuur en Wetenschap": {
+        "abbreviation": "OCW",
+        "tooi": TOOI_MINISTERIE + "mnre1109",
+        "system_id": "71852",
+    },
+    "Sociale Zaken en Werkgelegenheid": {
+        "abbreviation": "SZW",
+        "tooi": TOOI_MINISTERIE + "mnre1073",
+        "system_id": "19087",
+    },
+    "Volksgezondheid, Welzijn en Sport": {
+        "abbreviation": "VWS",
+        "tooi": TOOI_MINISTERIE + "mnre1025",
+        "system_id": "8591",
+    },
 }
-# (name, tooi, parent_ministry_name or None) — the agentschappen/onderdelen.
-BASE_SUBORGS = [
-    ("Directoraat-generaal Belastingdienst", "https://identifier.overheid.nl/tooi/id/oorg/oorg12368", "Financiën"),
-    ("Rijkswaterstaat", "https://identifier.overheid.nl/tooi/id/oorg/oorg10004", "Infrastructuur en Waterstaat"),
-    ("Rijksinstituut voor Volksgezondheid en Milieu", "https://identifier.overheid.nl/tooi/id/oorg/oorg10123", None),
-    (
-        "Dienst Justitiële Inrichtingen",
-        "https://identifier.overheid.nl/tooi/id/oorg/oorg10114",
-        "Justitie en Veiligheid",
-    ),
-]
+# The agentschappen/onderdelen; parent is a ministry name or None.
+BASE_SUBORGS = {
+    "Directoraat-generaal Belastingdienst": {
+        "parent": "Financiën",
+        "tooi": TOOI_OORG + "oorg12368",
+        "system_id": "68888",
+    },
+    "Rijkswaterstaat": {
+        "parent": "Infrastructuur en Waterstaat",
+        "tooi": TOOI_OORG + "oorg10004",
+        "system_id": "112990",
+    },
+    "Rijksinstituut voor Volksgezondheid en Milieu": {
+        "parent": None,
+        "tooi": TOOI_OORG + "oorg10123",
+        "system_id": "66101",
+    },
+    "Dienst Justitiële Inrichtingen": {
+        "parent": "Justitie en Veiligheid",
+        "tooi": TOOI_OORG + "oorg10114",
+        "system_id": "13080",
+    },
+}
+# Nestable units: DB roots (no parent) linked to a ministry only via
+# related_ministry_tooi. The picker nests them under that ministry by their
+# main type (the first of types). See build_org_hierarchy. ANVS's main type is
+# Inspectie, so it nests under Inspecties (mirrors overheid.nl).
+BASE_NESTABLE = {
+    "Rijksorganisatie voor Ontwikkeling, Digitalisering en Innovatie": {
+        "abbreviation": "ODI",
+        "related_ministry": "Binnenlandse Zaken en Koninkrijksrelaties",
+        "types": ["Agentschap"],
+        "tooi": TOOI_OORG + "oorg20001",
+        "system_id": "29216564",
+    },
+    "Autoriteit Nucleaire Veiligheid en Stralingsbescherming": {
+        "abbreviation": "ANVS",
+        "related_ministry": "Infrastructuur en Waterstaat",
+        "types": ["Inspectie", "Zelfstandig bestuursorgaan"],
+        "tooi": TOOI_OORG + "oorg20002",
+        "system_id": "28212272",
+    },
+}
 
 
 def seed_base_organizations() -> None:
     """Create a small fixed org hierarchy for the offline base profile."""
-    ministerie, _ = OrganizationType.objects.get_or_create(name="Ministerie", defaults={"label": "Ministerie"})
-    onderdeel, _ = OrganizationType.objects.get_or_create(
-        name="Organisatieonderdeel", defaults={"label": "Organisatieonderdeel"}
-    )
-    agentschap, _ = OrganizationType.objects.get_or_create(name="Agentschap", defaults={"label": "Agentschap"})
-    inspectie, _ = OrganizationType.objects.get_or_create(name="Inspectie", defaults={"label": "Inspectie"})
-    zbo, _ = OrganizationType.objects.get_or_create(
-        name="Zelfstandig bestuursorgaan", defaults={"label": "Zelfstandig bestuursorgaan"}
-    )
+    types = {
+        name: OrganizationType.objects.get_or_create(name=name, defaults={"label": name})[0]
+        for name in ("Ministerie", "Organisatieonderdeel", "Agentschap", "Inspectie", "Zelfstandig bestuursorgaan")
+    }
 
     ministries: dict[str, OrganizationUnit] = {}
-    for name, tooi in BASE_MINISTRIES:
+    for name, ministry in BASE_MINISTRIES.items():
         unit = OrganizationUnit.objects.create(
             name=name,
             label=f"Ministerie van {name}",
-            abbreviations=[MINISTRY_ABBREVIATIONS[name]] if name in MINISTRY_ABBREVIATIONS else [],
-            tooi_identifier=tooi,
+            abbreviations=[ministry["abbreviation"]],
+            tooi_identifier=ministry["tooi"],
+            system_id=ministry["system_id"],
+            main_type=types["Ministerie"],
         )
-        unit.organization_types.add(ministerie)
-        unit.main_type = ministerie
-        unit.save(update_fields=["main_type"])
+        unit.organization_types.add(types["Ministerie"])
         ministries[name] = unit
 
-    for name, tooi, parent_name in BASE_SUBORGS:
-        unit = OrganizationUnit.objects.create(
-            name=name, label=name, tooi_identifier=tooi, parent=ministries.get(parent_name)
-        )
-        unit.organization_types.add(onderdeel)
-        unit.main_type = onderdeel
-        unit.save(update_fields=["main_type"])
-
-    # Nestable units: DB roots (no parent) linked to a ministry only via
-    # related_ministry_tooi. The picker nests them under that ministry by their
-    # main type. See build_org_hierarchy. The dual-type unit's main type is
-    # Inspectie, so it nests under Inspecties (mirrors overheid.nl).
-    ministry_tooi = dict(BASE_MINISTRIES)
-    bzk = ministry_tooi["Binnenlandse Zaken en Koninkrijksrelaties"]
-    ienw = ministry_tooi["Infrastructuur en Waterstaat"]
-    # (name, label, abbreviations, tooi, related_ministry_tooi, ordered types)
-    nestable = [
-        (
-            "Rijksorganisatie voor Ontwikkeling, Digitalisering en Innovatie",
-            "Rijksorganisatie voor Ontwikkeling, Digitalisering en Innovatie",
-            ["ODI"],
-            "https://identifier.overheid.nl/tooi/id/oorg/oorg20001",
-            bzk,
-            [agentschap],
-        ),
-        (
-            "Autoriteit Nucleaire Veiligheid en Stralingsbescherming",
-            "Autoriteit Nucleaire Veiligheid en Stralingsbescherming",
-            ["ANVS"],
-            "https://identifier.overheid.nl/tooi/id/oorg/oorg20002",
-            ienw,
-            [inspectie, zbo],  # main type = Inspectie → nests under Inspecties
-        ),
-    ]
-    for name, label, abbrevs, tooi, related_tooi, ordered_types in nestable:
+    for name, suborg in BASE_SUBORGS.items():
         unit = OrganizationUnit.objects.create(
             name=name,
-            label=label,
-            abbreviations=abbrevs,
-            tooi_identifier=tooi,
-            related_ministry_tooi=related_tooi,
-            main_type=ordered_types[0],  # first-listed is the main type
+            label=name,
+            tooi_identifier=suborg["tooi"],
+            system_id=suborg["system_id"],
+            parent=ministries.get(suborg["parent"]),
+            main_type=types["Organisatieonderdeel"],
+        )
+        unit.organization_types.add(types["Organisatieonderdeel"])
+
+    for name, nestable in BASE_NESTABLE.items():
+        ordered_types = [types[type_name] for type_name in nestable["types"]]
+        unit = OrganizationUnit.objects.create(
+            name=name,
+            label=name,
+            abbreviations=[nestable["abbreviation"]],
+            tooi_identifier=nestable["tooi"],
+            system_id=nestable["system_id"],
+            related_ministry_tooi=BASE_MINISTRIES[nestable["related_ministry"]]["tooi"],
+            main_type=ordered_types[0],
         )
         unit.organization_types.set(ordered_types)
 
@@ -853,6 +877,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
 
     # ── 0. Clean up existing dummy data ──────────────────────────────
     write("Cleaning up existing data...")
+    AccessRequest.objects.all().delete()
     Placement.objects.all().delete()
     Service.objects.all().delete()
     # Assignment events carry the assignment PK in object_id (not a FK), so they
@@ -942,6 +967,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
     role_counts = dict.fromkeys(ROLE_WEIGHTS, 0)
     roles = assign_roles(rng, len(colleagues))
     business_manager_colleagues = []
+    consultant_colleagues = []
     for colleague, role in zip(colleagues, roles, strict=True):
         first_name, _, last_name = colleague.name.partition(" ")
         # A previous run may have left a user with this email (colleagues are
@@ -958,6 +984,8 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
         role_counts[role] += 1
         if role == ROLE_BUSINESS_MANAGER:
             business_manager_colleagues.append(colleague)
+        elif role == ROLE_CONSULTANT:
+            consultant_colleagues.append(colleague)
     write("Colleague roles: " + ", ".join(f"{role_counts[n]} {role_label(n)}" for n in ROLE_WEIGHTS))
 
     # ── 4e. Contract periods ─────────────────────────────────────────
@@ -977,6 +1005,31 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
                 end_date=started - timedelta(days=1),
             )
     write("Contract periods assigned")
+
+    # ── 4f. Access requests ──────────────────────────────────────────
+    # Four open ones: one more than the user list shows at first. Requesters have
+    # no account, so their addresses must not collide with a colleague's. Own
+    # random stream, so the requests do not shift the data generated after them.
+    request_rng = random.Random(7)  # noqa: S311 (insecure random) — reproducible dummy data, not security
+    motivations = ["Ik begin maandag in een nieuw team.", "", "Ik vervang tijdelijk een collega."]
+    requesters = []
+    while len(requesters) < 4:  # noqa: PLR2004 (magic value) — the four open requests
+        name = generate_name(request_rng)
+        email = f"{sanitize_email(name)}.aanvraag@rijksoverheid.nl"
+        if email not in used_emails:
+            used_emails.add(email)
+            requesters.append((name, email))
+    for index, (name, email) in enumerate(requesters):
+        first_name, _, last_name = name.partition(" ")
+        AccessRequest.objects.create(
+            email=email,
+            first_name=first_name,
+            last_name=last_name,
+            suborganization=request_rng.choice(suborganizations) if suborganizations and index % 2 == 0 else None,
+            motivation=motivations[index % len(motivations)],
+            created_at=timezone.now() - timedelta(days=index + 1),
+        )
+    write("Access requests: 4 open")
 
     # ── 5. Assignments ───────────────────────────────────────────────
     assignments = []
@@ -1081,6 +1134,16 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
             colleague_targets[colleague.id] = 2
         else:
             colleague_targets[colleague.id] = rng.randint(3, 4)
+
+    # Left to chance, every colleague may end up placed, and the "Geen opdracht"
+    # card on Wie zit waar? would have nothing to show. A business manager (who
+    # still owns opdrachten) and a consultant are always among them.
+    unplaced = {rng.choice(business_manager_colleagues).id, rng.choice(consultant_colleagues).id}
+    num_unplaced = max(len(unplaced), round(len(colleagues) * UNPLACED_SHARE))
+    others = [c.id for c in colleagues if c.id not in unplaced]
+    unplaced.update(rng.sample(others, num_unplaced - len(unplaced)))
+    for colleague_id in unplaced:
+        colleague_targets[colleague_id] = 0
 
     placement_count = 0
     service_idx = 0

@@ -13,9 +13,9 @@
 {% set end_date_id = "member-end-date-" ~ date_id_suffix %}
 {% set obj = panel_data.assignment %}
 {% set panel_heading = panel_data.member_heading %}
-<nldd-top-title-bar slot="header" text="{{ panel_heading }}" collapse-anchor="panel-title" back-text="{{ panel_data.back_text }}" {%- if panel_data.parent_url %} data-back-url="{{ panel_data.parent_url }}"{% endif %} dismiss-text="Annuleer"></nldd-top-title-bar>
+<nldd-top-title-bar slot="header" text="{{ panel_heading }}" collapse-anchor="panel-title" back-text="{{ panel_data.back_text }}" dismiss-text="Annuleer"></nldd-top-title-bar>
 <nldd-simple-section padding-top="0">
-<nldd-title size="3">
+<nldd-title size="display-3">
 <h3 id="panel-title" tabindex="-1">{{ panel_heading }}</h3>
 </nldd-title>
 <nldd-spacer size="12" direction="vertical"></nldd-spacer>
@@ -109,7 +109,7 @@
        {% if skill_value != "__new__" %}hidden{% endif %}>
     {% set new_skill_error_ids = wire_field_errors(svc_form.new_skill_name) %}
     <nldd-form-field label="{{ svc_form.new_skill_name.label }}">
-    <nldd-text-field name="{{ svc_form.new_skill_name.html_name }}" accessible-label="{{ svc_form.new_skill_name.label }}" data-new-skill-input value="{{ new_skill_value }}" maxlength="30" {% if svc_form.new_skill_name.errors %}invalid unmet="{{ new_skill_error_ids|join(' ') }}"{% endif %}></nldd-text-field>
+    <nldd-text-field name="{{ svc_form.new_skill_name.html_name }}" accessible-label="{{ svc_form.new_skill_name.label }}" data-new-skill-input value="{{ new_skill_value }}" {% if svc_form.new_skill_name.errors %}invalid unmet="{{ new_skill_error_ids|join(' ') }}"{% endif %}></nldd-text-field>
     {% if svc_form.new_skill_name.errors %}
       <nldd-validation-list>
       {% for error in svc_form.new_skill_name.errors %}
@@ -137,20 +137,22 @@
   </nldd-segmented-control>
   {# Only meaningful for "Van opdracht"; member_form.js hides it once you pick
      your own period. #}
-  <nldd-form-field-help-text data-assignment-period-help{% if not inherits %} hidden{% endif %}>
-  {# The verb sits in each branch: "is vanaf" and "is t/m" do not read as Dutch,
+  <nldd-text slot="help-text" data-assignment-period-help{% if not inherits %} hidden{% endif %}>
+  <p>
+    {# The verb sits in each branch: "is vanaf" and "is t/m" do not read as Dutch,
      "loopt vanaf" and "loopt t/m" do, and the unknown case still wants "is". #}
-  De periode van de opdracht
-  {%- if obj.start_date and obj.end_date %}
-    is {{ obj.start_date|datum_nl }} t/m {{ obj.end_date|datum_nl }}
-  {%- elif obj.start_date %}
-    loopt vanaf {{ obj.start_date|datum_nl }}
-  {%- elif obj.end_date %}
-    loopt t/m {{ obj.end_date|datum_nl }}
-  {%- else %}
-    is onbekend
-  {%- endif %}
-  </nldd-form-field-help-text>
+    De periode van de opdracht
+    {%- if obj.start_date and obj.end_date %}
+      is {{ obj.start_date|datum_nl }} t/m {{ obj.end_date|datum_nl }}
+    {%- elif obj.start_date %}
+      loopt vanaf {{ obj.start_date|datum_nl }}
+    {%- elif obj.end_date %}
+      loopt t/m {{ obj.end_date|datum_nl }}
+    {%- else %}
+      is onbekend
+    {%- endif %}
+  </p>
+  </nldd-text>
   </nldd-form-field>
   {# An own period: start and end in one box, each a choice with its field
      under it. "Per direct" and "Duur" are an aanvraag's; a placement runs on
@@ -244,6 +246,7 @@
          data-end-mode-input>
   <input type="hidden" name="terug_url" value="{{ panel_data.parent_url }}">
   <input type="hidden" name="member_heading" value="{{ panel_heading }}">
+  <input type="hidden" name="back_text" value="{{ panel_data.back_text }}">
   <nldd-form-actions>
   <nldd-button type="submit" appearance="primary" width="full" text="Opslaan"></nldd-button>
   </nldd-form-actions>

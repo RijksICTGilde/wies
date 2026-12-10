@@ -1,0 +1,15 @@
+{# The list for the current search; list_search.js swaps it into #skill-results. #}
+{% if skills %}
+  <nldd-list accessible-label="Opdrachtrollen">
+  {% include "parts/skill_rows.html" %}
+  </nldd-list>
+{% elif search %}
+  <p>Geen opdrachtrollen gevonden.</p>
+{% else %}
+  <p>Er zijn nog geen opdrachtrollen.</p>
+{% endif %}
+{% if request.headers.get("HX-Request") %}
+  {# The live region stays on the page, so a screenreader reads the new count;
+     a region swapped in with the results would be read by none. #}
+  <div hx-swap-oob="innerHTML:#skill-search-status">{{ search_status }}</div>
+{% endif %}

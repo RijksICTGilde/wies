@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Opdrachten importeren in Wies</title>
+    <!-- De toelichting die /opdrachten/importeren aanbiedt. Dit bestand is de bron:
+     pas het hier aan, er is geen tussenstap. -->
+    <style>
+      :root {
+        --bg: #ffffff;
+        --fg: #1a1d21;
+        --muted: #55627a;
+        --rule: #d6dbe3;
+        --accent: #154273;
+        --code-bg: #f0f4f9;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14171c;
+          --fg: #e6e9ee;
+          --muted: #a3adbd;
+          --rule: #343b46;
+          --accent: #8fb8e8;
+          --code-bg: #222833;
+        }
+      }
+      body {
+        /* border-box: anders telt de zijpadding bij de breedte op en scrolt de pagina
+     op een smal scherm opzij. */
+        box-sizing: border-box;
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: 2rem 1rem 4rem;
+        font-family:
+          "RijksSans",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        line-height: 1.6;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        line-height: 1.25;
+        color: var(--accent);
+      }
+      h2 {
+        margin-top: 2.5rem;
+        border-bottom: 1px solid var(--rule);
+        padding-bottom: 0.25rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        background: var(--code-bg);
+        padding: 0.1em 0.3em;
+        border-radius: 3px;
+        font-size: 0.9em;
+      }
+      /* Brede tabellen scrollen zelf, niet de hele pagina. */
+      table {
+        display: block;
+        overflow-x: auto;
+        border-collapse: collapse;
+        margin: 1rem 0;
+      }
+      th,
+      td {
+        border: 1px solid var(--rule);
+        padding: 0.4rem 0.6rem;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: var(--code-bg);
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="opdrachten-importeren-in-wies">Opdrachten importeren in Wies</h1>
+    <p>
+      Met het voorbeeldbestand (<code>opdracht_import_voorbeeld.csv</code>) kun
+      je in één keer meerdere opdrachten, met de collega’s die erop zitten, in
+      Wies zetten. Het bestand bevat een paar voorbeeldrijen. Vervang die door
+      je eigen gegevens en laat de eerste rij (de kolomnamen) ongewijzigd.
+    </p>
+    <p>
+      Het ingevulde bestand upload je op
+      <a href="https://wies.rijksorganisatieodi.nl/opdrachten/importeren"
+        >wies.rijksorganisatieodi.nl/opdrachten/importeren</a
+      >. Daar vind je ook het voorbeeldbestand, deze toelichting en de
+      koppeltabel voor opdrachtgevers. Om te mogen importeren heb je in Wies de
+      rollen Business Manager én Gebruikersbeheerder nodig.
+    </p>
+    <h2 id="hoe-het-bestand-werkt">Hoe het bestand werkt</h2>
+    <ul>
+      <li>
+        <strong>Eén rij per collega op een opdracht.</strong> Zitten er drie
+        collega’s op een opdracht, dan heeft die opdracht drie rijen.
+      </li>
+      <li>
+        <strong
+          >Rijen met dezelfde opdrachtnaam horen bij dezelfde opdracht.</strong
+        >
+        De opdrachtgegevens (omschrijving, business manager, opdrachtgevers,
+        datums) hoef je alleen op de eerste rij in te vullen. Op de volgende
+        rijen volstaan de naam van de opdracht en de consultantkolommen (zie
+        <em>Wies</em> in het voorbeeld).
+      </li>
+      <li>
+        <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
+        alleen <code>Consultant - Rol</code> in en laat je de naam en het
+        e-mailadres leeg, dan komt de rol als aanvraag bij de opdracht te staan
+        (zie <em>Cloud Migratie</em> in het voorbeeld).
+      </li>
+      <li>
+        <strong>Elke rij heeft een eigen plaatsing-id.</strong> Aan dat id
+        herkent Wies de plaatsing bij de volgende upload, ook als de collega, de
+        rol of de opdrachtnaam verandert.
+      </li>
+      <li>
+        Lege velden zijn toegestaan, behalve de opdrachtnaam en, op rijen met
+        een rol of consultant, het plaatsing-id.
+      </li>
+    </ul>
+    <h2 id="kolommen">Kolommen</h2>
+    <h3 id="opdracht">Opdracht</h3>
+    <table>
+      <colgroup>
+        <col style="width: 21%" />
+        <col style="width: 78%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Kolom</th>
+          <th>Toelichting</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Opdracht - naam</code></td>
+          <td>
+            Naam van de opdracht. Verplicht. Rijen met dezelfde naam worden
+            samengevoegd tot één opdracht.
+          </td>
+        </tr>
+        <tr>
+          <td><code>Opdracht - omschrijving</code></td>
+          <td>
+            Een langere omschrijving. Hoe vollediger, hoe beter de opdracht te
+            vinden is. Staat er een komma in de tekst, zet de tekst dan tussen
+            aanhalingstekens (Excel doet dit zelf).
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>Opdracht - startdatum</code>,
+            <code>Opdracht - einddatum</code>
+          </td>
+          <td>
+            Notatie <strong>DD-MM-JJJJ</strong>, bijvoorbeeld
+            <code>01-02-2026</code>.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <h3 id="business-manager">Business manager</h3>
+    <table>
+      <colgroup>
+        <col style="width: 17%" />
+        <col style="width: 82%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Kolom</th>
+          <th>Toelichting</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>Business manager - voornaam</code>, <code>- achternaam</code>,
+            <code>- email</code>
+          </td>
+          <td>
+            De business manager van de opdracht. Is het e-mailadres ingevuld,
+            dan zijn voor- en achternaam verplicht. Heeft deze persoon nog geen
+            account, dan maakt Wies er een aan, zonder rol.
+          </td>
+        </tr>
+        <tr>
+          <td><code>Business manager - onderdeel</code></td>
+          <td>
+            Het onderdeel of programma waar de business manager onder valt,
+            bijvoorbeeld <code>Rijks ICT Gilde</code>,
+            <code>Rijksconsultants</code> of <code>I-Interim Rijk</code>.
+            Gebruik de naam zoals die in Wies staat; een onbekend onderdeel is
+            een fout. Het onderdeel wordt alleen gezet bij iemand die nog geen
+            account had.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <h3 id="opdrachtgevers">Opdrachtgevers</h3>
+    <table>
+      <colgroup>
+        <col style="width: 44%" />
+        <col style="width: 55%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Kolom</th>
+          <th>Toelichting</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Opdrachtgever 1 URL</code></td>
+          <td>De belangrijkste opdrachtgever.</td>
+        </tr>
+        <tr>
+          <td>
+            <code>Opdrachtgever 2 URL</code>, <code>Opdrachtgever 3 URL</code>
+          </td>
+          <td>Optioneel, voor opdrachten met meerdere opdrachtgevers.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      Voor opdrachtgevers gebruikt Wies het register van
+      <a href="https://organisaties.overheid.nl">organisaties.overheid.nl</a>.
+      In de kolommen hoort dus de URL van een organisatie in dat register, niet
+      de naam zoals die in OTYS staat.
+    </p>
+    <h4 id="opzoeken-in-de-koppeltabel">Opzoeken in de koppeltabel</h4>
+    <p>
+      Voor de meeste opdrachtgevers is die URL al opgezocht. De koppeltabel
+      (<code>opdrachtgevers_koppeltabel.csv</code>, te downloaden op de
+      importeerpagina) bevat voor bijna 600 bedrijfsnamen uit OTYS de
+      bijbehorende URL. Zo gebruik je het:
+    </p>
+    <ol type="1">
+      <li>
+        Zoek in de kolom <code>Bedrijfsnaam (OTYS)</code> de opdrachtgever op
+        zoals die in OTYS staat, bijvoorbeeld
+        <code>AZ / Directie Bedrijfsvoering</code>. Ook op
+        <code>Relatie intern ID</code> kun je zoeken.
+      </li>
+      <li>
+        Kopieer de waarde uit
+        <code>URL organisaties.overheid.nl</code> ongewijzigd naar de kolom
+        <code>Opdrachtgever 1 URL</code> (of 2 of 3).
+      </li>
+      <li>
+        Controleer in <code>Organisatie (pad)</code> waar de organisatie in het
+        register hangt, en in <code>Koppeling</code> hoe precies de match is:
+      </li>
+    </ol>
+    <table>
+      <colgroup>
+        <col style="width: 10%" />
+        <col style="width: 44%" />
+        <col style="width: 45%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Koppeling</th>
+          <th>Betekenis</th>
+          <th>Wat doe je?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>exact</code></td>
+          <td>De OTYS-naam is precies dit onderdeel in het register.</td>
+          <td>Overnemen.</td>
+        </tr>
+        <tr>
+          <td><code>bovenliggend onderdeel</code></td>
+          <td>
+            Het onderdeel zelf staat niet in het register; de URL wijst naar het
+            dichtstbijzijnde onderdeel erboven.
+          </td>
+          <td>
+            Overnemen, of op organisaties.overheid.nl een preciezer onderdeel
+            zoeken als je weet waar de opdracht zit.
+          </td>
+        </tr>
+        <tr>
+          <td><code>alleen ministerie</code></td>
+          <td>
+            Alleen het ministerie kon worden gevonden (bijvoorbeeld bij
+            <code>BZ / Overig</code>).
+          </td>
+          <td>Overnemen, of zelf een preciezer onderdeel zoeken.</td>
+        </tr>
+        <tr>
+          <td><code>niet gevonden</code></td>
+          <td>
+            Er is geen passende organisatie in het register gevonden; de URL is
+            leeg.
+          </td>
+          <td>Zelf zoeken (zie hieronder), of de kolom leeg laten.</td>
+        </tr>
+      </tbody>
+    </table>
+    <h4 id="zelf-opzoeken">Zelf opzoeken</h4>
+    <p>
+      Staat de opdrachtgever niet in de koppeltabel, of wil je een preciezer
+      onderdeel? Zoek de organisatie dan op
+      <a href="https://organisaties.overheid.nl">organisaties.overheid.nl</a> en
+      kopieer de URL uit de adresbalk, bijvoorbeeld
+      <code>https://organisaties.overheid.nl/11906/Justitie_en_Veiligheid</code>
+      voor het ministerie van Justitie en Veiligheid. Je kunt ook een onderdeel
+      kiezen, zoals een directoraat-generaal of directie. Of de URL eindigt op
+      een <code>/</code> maakt niet uit. Een URL die Wies niet kent, is een
+      fout.
+    </p>
+    <h3 id="consultant">Consultant</h3>
+    <table>
+      <colgroup>
+        <col style="width: 20%" />
+        <col style="width: 79%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Kolom</th>
+          <th>Toelichting</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Plaatsing - id</code></td>
+          <td>
+            Het id van de plaatsing (of aanvraag) uit OTYS. Verplicht op elke
+            rij met een rol of consultant, en uniek in het bestand. Hergebruik
+            nooit het id van een andere plaatsing: Wies zou die dan
+            overschrijven.
+          </td>
+        </tr>
+        <tr>
+          <td><code>Consultant - Rol</code></td>
+          <td>
+            De rol op de opdracht, bijvoorbeeld
+            <code>Software Engineer</code> of <code>UX designer</code>. Houd zo
+            veel mogelijk de rollen aan die al in Wies staan. Een rol die nog
+            niet bestaat, wordt automatisch aangemaakt.
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>Consultant - Voornaam</code>, <code>- Achternaam</code>,
+            <code>- email</code>
+          </td>
+          <td>
+            De collega op de opdracht. Is het e-mailadres ingevuld, dan zijn
+            voor- en achternaam verplicht. Heeft deze persoon nog geen account,
+            dan maakt Wies er een aan, zonder rol.
+          </td>
+        </tr>
+        <tr>
+          <td><code>Consultant - Onderdeel</code></td>
+          <td>
+            Het onderdeel of programma van de consultant, net als bij de
+            business manager.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <h2 id="aandachtspunten">Aandachtspunten</h2>
+    <ul>
+      <li>
+        <strong>Wies filtert niet.</strong> Alles wat in de CSV staat, komt
+        ongewijzigd in Wies te staan. Zet er daarom geen gevoelige
+        persoonsgegevens in (zoals privéadressen, BSN of gegevens over
+        gezondheid). Moet een opdracht verborgen blijven, laat die dan helemaal
+        weg uit de CSV.
+      </li>
+      <li>
+        <strong>E-mailadressen</strong> moeten een overheidsadres zijn
+        (bijvoorbeeld <code>@rijksoverheid.nl</code>). Staat een collega al in
+        Wies, dan wordt die herkend aan het e-mailadres. Controleer de spelling:
+        een tikfout levert een nieuwe, dubbele collega op.
+      </li>
+      <li>
+        <strong>Opslaan</strong> als CSV (UTF-8). Zowel komma’s als puntkomma’s
+        werken als scheidingsteken.
+      </li>
+      <li>
+        <strong>Opnieuw uploaden werkt de vorige import bij.</strong> Upload je
+        de CSV opnieuw, dan werkt Wies elke plaatsing bij waarvan het
+        plaatsing-id al bekend is (alleen als er iets veranderd is), maakt
+        nieuwe plaatsingen aan en verwijdert plaatsingen die niet meer in het
+        bestand staan. Een opdracht waarvan geen enkele plaatsing meer in het
+        bestand staat, verdwijnt ook. Upload daarom altijd de volledige sheet,
+        niet alleen de nieuwe of gewijzigde rijen. Geïmporteerde opdrachten zijn
+        in Wies zelf niet te bewerken: wijzigingen doe je in de sheet, die je
+        daarna opnieuw uploadt. Accounts die een eerdere upload aanmaakte,
+        blijven wel bestaan.
+      </li>
+      <li>
+        <strong>Fouten slaan alleen die opdracht over.</strong> Bevat een rij
+        een fout (bijvoorbeeld een onbekende URL of een ongeldige datum), dan
+        slaat Wies de hele opdracht van die rij over en importeert de andere
+        opdrachten wel. Wies meldt per rij wat er mis is, en je kunt je bestand
+        terug downloaden met een extra kolom <code>Fout</code>: daarin staat bij
+        elke overgeslagen rij waarom. De rijnummers in de meldingen kloppen met
+        dat bestand. Verbeter de rijen, haal de kolom <code>Fout</code> weer weg
+        (of laat hem staan: Wies negeert hem) en upload het volledige bestand
+        opnieuw; zolang een opdracht een fout bevat, staat hij niet in Wies.
+        Heeft elke opdracht in het bestand een fout, of staan er geen opdrachten
+        in, dan verandert Wies niets: de vorige import blijft dan staan.
+      </li>
+    </ul>
+    <p>Vragen? Neem contact op met het Wies-team.</p>
+  </body>
+</html>

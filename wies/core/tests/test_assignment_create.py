@@ -114,7 +114,7 @@ class AssignmentCreateTest(TestCase):
         assert picker is not None
         assert 'role="group"' in picker.group(1)
         assert 'aria-label="Opdrachtgever(s)"' in picker.group(1)
-        assert "<nldd-form-field-help-text>Minimaal 1 opdrachtgever.</nldd-form-field-help-text>" in html
+        assert 'help-text="Minimaal 1 opdrachtgever."' in html
         # field_error_description.js hands the help text to the button, which
         # nldd-form-field does not describe.
         assert '<nldd-button id="assignment-org-trigger-btn" data-help-description' in html
@@ -193,7 +193,7 @@ class AssignmentCreateTest(TestCase):
         assert "invalid" in picker.group(1)
 
     def test_sheet_post_unsafe_terug_url_falls_back_to_list(self):
-        # _safe_return_path rejects a protocol-relative terug_url, and its
+        # safe_return_path rejects a protocol-relative terug_url, and its
         # backslash form (browsers read "\\" as "/"), so the HX-Location falls
         # back to the list.
         self.client.force_login(self.business_manager_user)

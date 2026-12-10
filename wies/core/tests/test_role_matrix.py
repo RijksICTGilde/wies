@@ -17,7 +17,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from wies.core.models import Assignment, Colleague, ContractPeriod, Placement, Service
+from wies.core.models import AccessRequest, Assignment, Colleague, ContractPeriod, Placement, Service
 from wies.core.permission_engine import (
     ANY,
     OWN,
@@ -52,6 +52,7 @@ SCOPES_BY_MODEL = {
     Colleague: (SELF, ANY),
     ContractPeriod: (ANY,),
     User: (SELF, ANY),
+    AccessRequest: (ANY,),
 }
 
 PAST = (date(2000, 1, 1), date(2000, 1, 2))
@@ -220,6 +221,7 @@ class RoleMatrixReaderTest(TestCase):
                 (Colleague, ANY): self.other,
                 (User, SELF): user,
                 (User, ANY): self.other_user,
+                (AccessRequest, ANY): AccessRequest(email="aanvraag@rijksoverheid.nl"),
             },
         )
 
@@ -399,6 +401,7 @@ class RoleMatrixExtraRowTest(TestCase):
             "Statistieken en database zien": lambda u: (
                 is_staff_member(u) and self._page_opens(u, reverse("staff-dashboard"))
             ),
+            "Opdrachtrollen beheren": lambda u: self._page_opens(u, reverse("skill-admin")),
         }
         # A new row needs a question here, or the stand-in could answer it wrongly unseen.
         assert set(questions) == {row.label for row in role_matrix.EXTRA_ROWS}
@@ -480,7 +483,7 @@ class RoleMatrixViewTest(TestCase):
         assert content.count(f'<th scope="col">{role_matrix.STAFF}</th>') == len(role_matrix.SECTION_ORDER) + 1
         assert "Platformbeheer" not in content  # the term the page used to carry
         assert f' href="{self.url}"' in content  # sidebar
-        assert f'data-href="{self.url}"' in content
+        assert f'icon="user-admin" href="{self.url}"' in content  # utility menu
 
     def test_every_cell_says_on_screen_what_the_matrix_answers(self):
         """The cells are the page, and nothing else asserts on the rendered ones:

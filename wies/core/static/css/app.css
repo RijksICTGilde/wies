@@ -94,17 +94,17 @@ nldd-sidebar-section[collapsed] #sidebar-toggle-item:not([hidden]) {
    The generic rule carries the value the other three toolbars use, since the
    attribute itself does nothing during this tick; only the item that deviates
    from it is scoped. Dropping the generic rule instead would leave
-   organization_admin, user_admin and filter_and_card_container_assignments
+   organization_admin, user_admin and aanvraag_results
    without a bridge at all, which is the flash this rule exists to prevent. */
-nldd-toolbar-item[width]:not([fluid]) {
+nldd-toolbar-item[width]:not(:state(fluid)) {
   flex: 0 1 560px;
   min-width: 240px;
   max-width: 560px;
 }
-nldd-toolbar-item[width]:not([fluid]) > * {
+nldd-toolbar-item[width]:not(:state(fluid)) > * {
   width: 100%;
 }
-#search-toolbar-item:not([fluid]) {
+#search-toolbar-item:not(:state(fluid)) {
   min-width: 240px;
 }
 
@@ -120,6 +120,8 @@ a {
    :last-child, so this stays about the trailing icon it was written for: an
    icon placed BEFORE the link text would otherwise get a stray left margin. */
 a > nldd-icon:last-child {
+  /* The icon takes its colour from this variable, not from the link's `color`. */
+  --context-content-color: currentColor;
   display: inline-block;
   vertical-align: -0.125em;
   margin-inline-start: 0.25em;
@@ -241,12 +243,15 @@ nldd-rich-text blockquote {
   padding: 0.25rem;
   border-radius: 4px;
   color: var(--semantics-content-secondary-color, #64748b);
+  /* The pencil is an nldd-icon, which takes this variable and not `color`. */
+  --context-content-color: var(--semantics-content-secondary-color);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
 }
 .edit-icon-button:hover {
   color: var(--semantics-content-accent-color, #154273);
+  --context-content-color: var(--semantics-content-accent-color);
   background: var(--semantics-surfaces-tinted-background-color, #f4f6f9);
 }
 .edit-icon-button__pencil {
@@ -262,7 +267,6 @@ nldd-rich-text blockquote {
 .assignment-card__chevron,
 .wies-team-row__chevron {
   pointer-events: none;
-  color: var(--semantics-content-secondary-color, #64748b);
 }
 
 /* Above nldd-card's overlay link, which would otherwise swallow the hover and
@@ -284,8 +288,10 @@ nldd-rich-text blockquote {
   gap: var(--primitives-space-24, 24px);
   margin-top: var(--primitives-space-4, 4px);
   /* Period and hours are facts, not commentary: the primary text colour, not
-     the muted one the supporting-text slot gives them. */
+     the muted one the supporting-text slot gives them. The variable carries it
+     to the icons. */
   color: var(--semantics-content-color);
+  --context-content-color: var(--semantics-content-color);
 }
 
 /* Icon and its value read as one unit; the icon inherits the muted text colour. */
@@ -303,14 +309,59 @@ nldd-rich-text blockquote {
   margin-left: calc(-1 * var(--primitives-space-8, 8px));
 }
 
-/* Long free text with a "Toon meer" toggle (#576). pre-wrap, not pre-line: the
-   double spaces and indentation of a pasted description should survive.
-   `:not([hidden])` is needed because toggle-long-text swaps the two spans via
-   the hidden attribute, and a display from the document beats [hidden]. */
-.inline-edit-long-text__truncated:not([hidden]),
-.inline-edit-long-text__full:not([hidden]) {
-  display: block;
-  white-space: pre-wrap;
+/* A rendered description, collapsed to five lines until "Toon meer". A
+   line count, not a height: a heading is taller than a line of text, so a
+   height would cut through one. Not a fade: a gradient over a tinted list is
+   not colour-fast in dark mode. On nldd-rich-text itself, because its grid
+   display stops the clamp from counting the lines of its blocks. */
+.wies-long-text--collapsed nldd-rich-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  overflow: hidden;
+}
+
+/* A heading in a description looks as it did in the editor: "# Kop" is an h3
+   for the page's structure (services/markdown.py) but has the size of a
+   first-level heading. nldd-rich-text sizes by tag and has no attribute for
+   this, so the rule reaches into its light DOM. */
+nldd-rich-text [data-level="1"] {
+  font: var(--primitives-font-display-1-sm);
+}
+
+nldd-rich-text [data-level="2"] {
+  font: var(--primitives-font-display-2-sm);
+}
+
+nldd-rich-text [data-level="3"] {
+  font: var(--primitives-font-display-3-sm);
+}
+
+/* The empty lines typed in the editor (data-gap, services/markdown.py), one
+   line of space each, so the text keeps the layout it was written with; the
+   rich text itself is spacing="flat". --wies-text-line resolves 1lh once, on
+   nldd-rich-text, so a heading's taller line does not widen its own gap. */
+@property --wies-text-line {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+nldd-rich-text {
+  --wies-text-line: 1lh;
+}
+
+nldd-rich-text > [data-gap="1"] {
+  margin-top: var(--wies-text-line);
+}
+
+nldd-rich-text > [data-gap="2"] {
+  margin-top: calc(2 * var(--wies-text-line));
+}
+
+nldd-rich-text > [data-gap="3"] {
+  margin-top: calc(3 * var(--wies-text-line));
 }
 
 /* A name that opens the colleague panel, on a row that already has a menu:
@@ -346,6 +397,7 @@ nldd-rich-text blockquote {
   align-items: center;
   gap: var(--primitives-space-8, 8px);
   color: var(--semantics-content-secondary-color, #64748b);
+  --context-content-color: var(--semantics-content-secondary-color);
   font: var(--primitives-font-body-sm-regular-flat);
 }
 
@@ -371,11 +423,27 @@ nldd-rich-text blockquote {
   overflow: hidden;
 }
 
+/* Five lines, as _LONG_LINES in services/markdown.py. */
+.wies-cv__preview--formatted:not([hidden]) {
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+
 /* The pencil floats over the first lines of the text (it is a cell of the same
    row), so the clamped preview keeps its width clear. The open text runs the
    full width again: the button is level with the first line only. */
 .wies-cv__item:has(.wies-cv__edit) .wies-cv__preview:not([hidden]) {
   padding-right: var(--primitives-space-40, 40px);
+}
+
+/* Block content in a plain nldd-cell, where a text cell's slot takes only a <p>:
+   the type and colour a text cell gives its text. */
+.wies-cell-text {
+  font: var(--primitives-font-body-md-regular-tight);
+  color: var(--context-content-color);
+  /* As wide as the cell, which aligns its items to the start: nldd-rich-text is
+     an inline-size container and adds no width of its own. */
+  align-self: stretch;
 }
 
 .wies-cv__more:not([hidden]) {
@@ -402,11 +470,6 @@ nldd-rich-text blockquote {
   margin: 0;
 }
 
-/* The description is plain text here; pre-wrap keeps its line breaks. */
-.wies-role-description__text {
-  white-space: pre-wrap;
-}
-
 /* Aligned with the text above it: nldd-button carries its own side padding. */
 .wies-cv__toggle {
   align-self: flex-start;
@@ -417,6 +480,7 @@ nldd-rich-text blockquote {
 /* A Van/Naar value below a timeline sentence, as its own block so long text does
    not run on behind "Naar:". */
 .wies-event-value {
+  display: block;
   margin-top: var(--primitives-space-4, 4px);
 }
 

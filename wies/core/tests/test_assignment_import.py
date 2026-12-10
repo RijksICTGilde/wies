@@ -1,0 +1,985 @@
+"""The opdracht CSV import: the format of ``opdracht_import_voorbeeld.csv``, a
+re-upload syncing the earlier import by plaatsing-id, users for everyone in the
+file, and a faulty opdracht skipped on its own with its rows offered as a download."""
+
+import csv
+import re
+from io import StringIO
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from wies.core.models import (
+    Assignment,
+    AssignmentOrganizationUnit,
+    Colleague,
+    Event,
+    OrganizationUnit,
+    Placement,
+    Service,
+    Skill,
+    Suborganization,
+)
+from wies.core.permission_engine import Verb, has_permission
+from wies.core.roles import ROLE_BUSINESS_MANAGER, ROLE_USER_ADMIN
+from wies.core.services.organizations import organization_for_url
+from wies.core.services.placements import (
+    ASSIGNMENT_CSV_COLUMNS,
+    ERROR_COLUMN,
+    IMPORT_SOURCE,
+    create_assignments_from_csv,
+)
+from wies.core.tests.role_helpers import make_business_manager_user
+
+User = get_user_model()
+
+EXAMPLE_CSV = Path(__file__).resolve().parents[1] / "static" / "opdracht_import_voorbeeld.csv"
+
+BZK_URL = "https://organisaties.overheid.nl/9632/Binnenlandse_Zaken_en_Koninkrijksrelaties"
+AZ_URL = "https://organisaties.overheid.nl/123/Algemene_Zaken"
+BZ_URL = "https://organisaties.overheid.nl/2515/Buitenlandse_Zaken"
+AIVD_URL = "https://organisaties.overheid.nl/9633/Algemene_Inlichtingen-_en_Veiligheidsdienst"
+
+DEFAULT_ROW = {
+    "Opdracht - naam": "Wies",
+    "Opdracht - omschrijving": "Consultantportaal",
+    "Business manager - voornaam": "Bea",
+    "Business manager - achternaam": "Manager",
+    "Business manager - email": "bea@rijksoverheid.nl",
+    "Business manager - onderdeel": "",
+    "Opdrachtgever 1 URL": "",
+    "Opdrachtgever 2 URL": "",
+    "Opdrachtgever 3 URL": "",
+    "Opdracht - startdatum": "01-01-2026",
+    "Opdracht - einddatum": "31-12-2026",
+    "Consultant - Rol": "Developer",
+    "Consultant - Voornaam": "Carl",
+    "Consultant - Achternaam": "Consultant",
+    "Consultant - email": "carl@rijksoverheid.nl",
+    "Consultant - Onderdeel": "",
+}
+
+
+PLACEMENT_ID = "Plaatsing - id"
+
+
+def _csv(*rows, delimiter=","):
+    """A CSV in the import's format; each row is a dict of overrides on ``DEFAULT_ROW``.
+
+    A row without its own plaatsing-id gets ``P<position>``: unique in the file, and
+    the same on a re-upload of a file with the rows in the same places.
+    """
+    out = StringIO()
+    writer = csv.DictWriter(out, fieldnames=ASSIGNMENT_CSV_COLUMNS, delimiter=delimiter)
+    writer.writeheader()
+    for position, row in enumerate(rows, start=1):
+        writer.writerow(DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row)
+    return out.getvalue()
+
+
+def _later_row(**overrides):
+    """A follow-up row of an opdracht: only the name and the consultant columns."""
+    blank = dict.fromkeys((column for column in ASSIGNMENT_CSV_COLUMNS if column != PLACEMENT_ID), "")
+    return blank | {"Opdracht - naam": DEFAULT_ROW["Opdracht - naam"]} | overrides
+
+
+EMPTY_ROW = "," * (len(ASSIGNMENT_CSV_COLUMNS) - 1) + "\n"
+
+NO_CONSULTANT = {"Consultant - Voornaam": "", "Consultant - Achternaam": "", "Consultant - email": ""}
+
+
+class ImportTestCase(TestCase):
+    def setUp(self):
+        for name in ("Rijks ICT Gilde", "Rijksconsultants", "I-Interim Rijk"):
+            Suborganization.objects.get_or_create(name=name)
+        self.bzk = OrganizationUnit.objects.create(name="BZK", system_id="9632", source_url=BZK_URL + "/")
+        self.az = OrganizationUnit.objects.create(name="AZ", system_id="123", source_url=AZ_URL + "/")
+        self.bz = OrganizationUnit.objects.create(name="BZ", system_id="2515", source_url=BZ_URL + "/")
+        self.creator = make_business_manager_user()
+
+    def run_import(self, content):
+        return create_assignments_from_csv(self.creator, content)
+
+
+class ExampleCsvTest(ImportTestCase):
+    def test_example_csv_imports(self):
+        result = self.run_import(EXAMPLE_CSV.read_text(encoding="utf-8"))
+
+        assert result["success"] is True, result["errors"]
+        assert set(Assignment.objects.values_list("name", flat=True)) == {"Regelrecht", "Wies", "Cloud Migratie"}
+        assert not Assignment.objects.exclude(source=IMPORT_SOURCE).exists()
+
+        wies = Assignment.objects.get(name="Wies")
+        assert wies.owner.email == "robbert.plant@rijksoverheid.nl"
+        assert wies.extra_info.startswith("Consultantportaal")
+        assert set(wies.services.values_list("skill__name", flat=True)) == {"Backend developer", "UX designer"}
+        assert set(wies.organization_relations.values_list("organization", "role")) == {
+            (self.bzk.id, "PRIMARY"),
+            (self.az.id, "INVOLVED"),
+        }
+
+        cloud = Assignment.objects.get(name="Cloud Migratie")
+        open_service = cloud.services.get()
+        assert open_service.skill.name == "Cloud Engineer"
+        assert not open_service.placements.exists()
+
+        assert result["assignments_created"] == 3
+        assert result["placements_created"] == 3
+        assert result["open_services_created"] == 1
+
+    def test_example_csv_has_exactly_the_import_columns(self):
+        header = EXAMPLE_CSV.read_text(encoding="utf-8").splitlines()[0]
+        assert tuple(header.split(",")) == ASSIGNMENT_CSV_COLUMNS
+
+
+class FormatTest(ImportTestCase):
+    def test_follow_up_rows_join_the_first_rows_opdracht(self):
+        content = _csv(
+            {},
+            _later_row(
+                **{
+                    "Consultant - Rol": "Designer",
+                    "Consultant - Voornaam": "Dina",
+                    "Consultant - Achternaam": "D",
+                    "Consultant - email": "dina@rijksoverheid.nl",
+                }
+            ),
+        )
+
+        result = self.run_import(content)
+
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert assignment.start_date.isoformat() == "2026-01-01"
+        assert set(Placement.objects.values_list("colleague__email", flat=True)) == {
+            "carl@rijksoverheid.nl",
+            "dina@rijksoverheid.nl",
+        }
+
+    def test_semicolon_delimiter(self):
+        result = self.run_import(_csv({}, delimiter=";"))
+
+        assert result["success"] is True, result["errors"]
+        assert Assignment.objects.count() == 1
+
+    def test_headers_match_case_insensitively(self):
+        content = _csv({}).replace("Consultant - Rol", "consultant - rol").replace("Opdracht - naam", "OPDRACHT - NAAM")
+
+        result = self.run_import(content)
+
+        assert result["success"] is True, result["errors"]
+
+    def test_missing_column_names_it(self):
+        content = _csv({}).replace("Consultant - Onderdeel", "Iets anders")
+
+        result = self.run_import(content)
+
+        assert result["imported"] is False
+        assert "Consultant - Onderdeel" in result["errors"][0]
+        assert not Assignment.objects.exists()
+
+    def test_unparseable_csv_is_a_graceful_error(self):
+        result = self.run_import("geen-csv-zonder-scheidingsteken")
+
+        assert result["success"] is False
+        assert result["errors"][0].startswith("Het CSV-bestand mist kolommen:")
+
+    def test_quoted_comma_and_semicolon_do_not_confuse_the_delimiter(self):
+        """The delimiter comes from the header: free text with either sign in it does not sway it."""
+        text = "Gebruik \"Wies\", zo vaak je wilt; ook met komma's, en puntkomma's."
+        for delimiter in (",", ";"):
+            Assignment.objects.all().delete()
+
+            result = self.run_import(_csv({"Opdracht - omschrijving": text}, delimiter=delimiter))
+
+            assert result["success"] is True, (delimiter, result["errors"])
+            assert Assignment.objects.get().extra_info == text
+
+    def test_empty_rows_are_ignored(self):
+        content = _csv({}) + EMPTY_ROW
+
+        result = self.run_import(content)
+
+        assert result["success"] is True, result["errors"]
+
+    def test_suborganization_lands_on_new_users_colleague(self):
+        self.run_import(
+            _csv({"Business manager - onderdeel": "rijks ict gilde", "Consultant - Onderdeel": "I-Interim Rijk"})
+        )
+
+        assert Colleague.objects.get(email="bea@rijksoverheid.nl").suborganization.name == "Rijks ICT Gilde"
+        assert Colleague.objects.get(email="carl@rijksoverheid.nl").suborganization.name == "I-Interim Rijk"
+
+    def test_same_consultant_twice_in_one_role_under_two_ids_is_placed_twice(self):
+        """The plaatsing-id is the identity: two ids are two plaatsingen, whoever sits on them."""
+        result = self.run_import(
+            _csv({}, _later_row(**{k: DEFAULT_ROW[k] for k in ASSIGNMENT_CSV_COLUMNS if k.startswith("Consultant")}))
+        )
+
+        assert result["success"] is True, result["errors"]
+        assert Placement.objects.count() == 2
+        assert set(Placement.objects.values_list("source_id", flat=True)) == {"P1", "P2"}
+
+    def test_two_open_rows_with_the_same_role_are_two_requests(self):
+        result = self.run_import(_csv(NO_CONSULTANT, _later_row(**{"Consultant - Rol": "Developer"})))
+
+        assert result["success"] is True, result["errors"]
+        assert Service.objects.filter(placements__isnull=True).count() == 2
+
+    def test_new_role_is_created(self):
+        self.run_import(_csv({"Consultant - Rol": "Nieuwe rol"}))
+
+        assert Skill.objects.filter(name="Nieuwe rol").exists()
+
+
+class OrganizationUrlTest(ImportTestCase):
+    def test_url_without_trailing_slash_matches(self):
+        assert organization_for_url(BZK_URL) == self.bzk
+
+    def test_url_with_trailing_slash_matches(self):
+        assert organization_for_url(BZK_URL + "/") == self.bzk
+
+    def test_url_with_another_slug_matches_on_system_id(self):
+        assert organization_for_url("https://organisaties.overheid.nl/9632/Ministerie_van_BZK") == self.bzk
+
+    def test_org_without_system_id_matches_on_source_url(self):
+        org = OrganizationUnit.objects.create(name="Los", source_url="https://organisaties.overheid.nl/777/Los/")
+
+        assert organization_for_url("https://organisaties.overheid.nl/777/Los") == org
+
+    def test_unknown_url_matches_nothing(self):
+        assert organization_for_url("https://organisaties.overheid.nl/99999/Bestaat_niet") is None
+
+    def test_import_links_clients_without_trailing_slash(self):
+        result = self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL}))
+
+        assert result["success"] is True, result["errors"]
+        assert set(AssignmentOrganizationUnit.objects.values_list("organization", "role")) == {
+            (self.bzk.id, "PRIMARY"),
+            (self.az.id, "INVOLVED"),
+        }
+
+
+class SyncTest(ImportTestCase):
+    """A re-upload updates what the plaatsing-ids name, creates new ids and deletes ids that are gone."""
+
+    def snapshot(self):
+        return {
+            "assignments": set(Assignment.objects.values_list("public_id", flat=True)),
+            "services": set(Service.objects.values_list("public_id", flat=True)),
+            "placements": set(Placement.objects.values_list("public_id", flat=True)),
+        }
+
+    def test_unchanged_reupload_writes_nothing(self):
+        content = _csv({"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL}, _later_row(**NO_CONSULTANT))
+        self.run_import(content)
+        before = self.snapshot()
+        events = Event.objects.count()
+
+        result = self.run_import(content)
+
+        assert result["success"] is True, result["errors"]
+        assert self.snapshot() == before
+        assert Event.objects.count() == events
+        for key, count in result.items():
+            if key.endswith(("_created", "_updated", "_deleted")):
+                assert count == 0, key
+
+    def test_changed_opdracht_details_update_the_same_opdracht(self):
+        self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(
+            _csv(
+                {
+                    "Opdracht - omschrijving": "Nieuwe beschrijving",
+                    "Opdracht - einddatum": "30-06-2027",
+                    "Opdrachtgever 1 URL": AZ_URL,
+                    "Business manager - email": "bert@rijksoverheid.nl",
+                    "Business manager - voornaam": "Bert",
+                }
+            )
+        )
+
+        assert result["assignments_updated"] == 1
+        assert result["assignments_created"] == result["assignments_deleted"] == 0
+        assignment.refresh_from_db()
+        assert assignment.extra_info == "Nieuwe beschrijving"
+        assert assignment.end_date.isoformat() == "2027-06-30"
+        assert assignment.owner.email == "bert@rijksoverheid.nl"
+        assert list(assignment.organization_relations.values_list("organization", "role")) == [(self.az.id, "PRIMARY")]
+        changed = set(
+            Event.objects.filter(object_id=assignment.id, action="update").values_list("context__field_name", flat=True)
+        )
+        assert changed == {"extra_info", "end_date", "owner", "organizations"}
+
+    def test_renamed_opdracht_keeps_its_identity(self):
+        self.run_import(_csv({"Opdracht - naam": "Oud"}))
+        before = self.snapshot()
+
+        result = self.run_import(_csv({"Opdracht - naam": "Nieuw"}))
+
+        assert result["assignments_updated"] == 1
+        assert self.snapshot() == before
+        assert Assignment.objects.get().name == "Nieuw"
+
+    def test_changed_role_and_consultant_update_the_same_records(self):
+        self.run_import(_csv({}))
+        before = self.snapshot()
+
+        result = self.run_import(
+            _csv(
+                {
+                    "Consultant - Rol": "Architect",
+                    "Consultant - email": "dina@rijksoverheid.nl",
+                    "Consultant - Voornaam": "Dina",
+                }
+            )
+        )
+
+        assert result["placements_updated"] == 1
+        assert self.snapshot() == before
+        placement = Placement.objects.get()
+        assert placement.colleague.email == "dina@rijksoverheid.nl"
+        assert placement.service.skill.name == "Architect"
+
+    def test_new_id_is_created_and_missing_id_deleted(self):
+        self.run_import(_csv({PLACEMENT_ID: "A"}, {PLACEMENT_ID: "B"}))
+
+        result = self.run_import(_csv({PLACEMENT_ID: "A"}, {PLACEMENT_ID: "C"}))
+
+        assert result["placements_created"] == 1
+        assert result["placements_deleted"] == 1
+        assert set(Placement.objects.values_list("source_id", flat=True)) == {"A", "C"}
+        assert Assignment.objects.count() == 1
+
+    def test_opdracht_without_plaatsingen_in_the_file_is_deleted(self):
+        self.run_import(_csv({"Opdracht - naam": "Blijft"}, {"Opdracht - naam": "Weg"}))
+        gone = Assignment.objects.get(name="Weg")
+
+        result = self.run_import(_csv({"Opdracht - naam": "Blijft"}))
+
+        assert result["assignments_deleted"] == 1
+        assert result["placements_deleted"] == 1
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Blijft"]
+        assert Event.objects.filter(object_id=gone.id, action="delete").exists()
+
+    def test_plaatsing_moves_to_another_opdracht(self):
+        self.run_import(_csv({"Opdracht - naam": "A", PLACEMENT_ID: "1"}, {"Opdracht - naam": "B", PLACEMENT_ID: "2"}))
+        placement = Placement.objects.get(source_id="2")
+
+        self.run_import(_csv({"Opdracht - naam": "A", PLACEMENT_ID: "1"}, {"Opdracht - naam": "A", PLACEMENT_ID: "2"}))
+
+        placement.refresh_from_db()
+        assert placement.service.assignment.name == "A"
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["A"]
+
+    def test_open_request_gets_a_consultant_and_back(self):
+        self.run_import(_csv(NO_CONSULTANT))
+        service = Service.objects.get()
+
+        result = self.run_import(_csv({}))
+
+        assert result["placements_updated"] == 1
+        assert Service.objects.get() == service
+        assert service.placements.get().colleague.email == "carl@rijksoverheid.nl"
+
+        result = self.run_import(_csv(NO_CONSULTANT))
+
+        assert result["open_services_updated"] == 1
+        assert Service.objects.get() == service
+        assert not Placement.objects.exists()
+
+    def test_reupload_keeps_wies_opdrachten(self):
+        Assignment.objects.create(name="Handmatig", source="wies")
+
+        self.run_import(_csv({}))
+        self.run_import(_csv({}))
+
+        assert Assignment.objects.filter(name="Handmatig", source="wies").exists()
+        assert Assignment.objects.filter(source=IMPORT_SOURCE).count() == 1
+
+    def test_reupload_keeps_users_and_colleagues(self):
+        self.run_import(_csv({}))
+
+        self.run_import(
+            _csv(
+                {
+                    "Business manager - email": "",
+                    "Business manager - voornaam": "",
+                    "Business manager - achternaam": "",
+                    "Consultant - email": "",
+                    "Consultant - Voornaam": "",
+                    "Consultant - Achternaam": "",
+                }
+            )
+        )
+
+        assert User.objects.filter(email="carl@rijksoverheid.nl").exists()
+        assert User.objects.filter(email="bea@rijksoverheid.nl").exists()
+        assert Colleague.objects.filter(email="carl@rijksoverheid.nl").exists()
+
+    def test_imported_opdracht_is_read_only(self):
+        self.run_import(_csv({}))
+        assignment = Assignment.objects.get()
+        owner = User.objects.get(email="bea@rijksoverheid.nl")
+        Group.objects.get_or_create(name=ROLE_BUSINESS_MANAGER)[0].user_set.add(owner, self.creator)
+
+        assert not has_permission(Verb.UPDATE, assignment, owner)
+        assert not has_permission(Verb.UPDATE, assignment, self.creator)
+
+
+class UserTest(ImportTestCase):
+    def test_users_are_made_without_a_role(self):
+        result = self.run_import(_csv({}))
+
+        assert result["users_created"] == 2
+        for email in ("bea@rijksoverheid.nl", "carl@rijksoverheid.nl"):
+            user = User.objects.get(email=email)
+            assert not user.groups.exists()
+            assert user.colleague.email == email
+
+        assert User.objects.get(email="carl@rijksoverheid.nl").first_name == "Carl"
+        assert Assignment.objects.get().owner == User.objects.get(email="bea@rijksoverheid.nl").colleague
+
+    def test_existing_user_is_left_as_is(self):
+        existing = User.objects.create_user(email="carl@rijksoverheid.nl", first_name="Karel", last_name="Bestaand")
+        colleague = Colleague.objects.create(user=existing, name="Karel Bestaand", email=existing.email, source="wies")
+
+        result = self.run_import(
+            _csv({"Consultant - email": "CARL@rijksoverheid.nl", "Consultant - Onderdeel": "Rijksconsultants"})
+        )
+
+        assert result["users_created"] == 1  # Only the business manager is new.
+        existing.refresh_from_db()
+        colleague.refresh_from_db()
+        assert existing.first_name == "Karel"
+        assert not existing.groups.exists()
+        assert colleague.suborganization is None
+        assert Placement.objects.get().colleague == colleague
+
+    def test_existing_unlinked_colleague_is_linked(self):
+        colleague = Colleague.objects.create(name="Carl", email="carl@rijksoverheid.nl", source="wies")
+
+        self.run_import(_csv({}))
+
+        colleague.refresh_from_db()
+        assert colleague.user.email == "carl@rijksoverheid.nl"
+        assert Colleague.objects.filter(email__iexact="carl@rijksoverheid.nl").count() == 1
+
+    def test_person_in_two_rows_gets_one_user(self):
+        self.run_import(
+            _csv(
+                {},
+                {
+                    "Opdracht - naam": "Ander",
+                    "Consultant - email": "bea@rijksoverheid.nl",
+                    "Consultant - Voornaam": "Bea",
+                    "Consultant - Achternaam": "Manager",
+                },
+            )
+        )
+
+        assert User.objects.filter(email="bea@rijksoverheid.nl").count() == 1
+
+
+@override_settings(STAFF_EMAILS=["carl@rijksoverheid.nl"])
+class StaffAddressTest(ImportTestCase):
+    """Only an Applicatiebeheerder may create an account on a STAFF_EMAILS address; linking one is fine."""
+
+    def test_existing_account_on_a_staff_address_is_linked(self):
+        existing = User.objects.create_user(email="carl@rijksoverheid.nl", first_name="Carl", last_name="Beheer")
+        colleague = Colleague.objects.create(user=existing, name="Carl Beheer", email=existing.email, source="wies")
+
+        result = self.run_import(_csv({}))
+
+        assert result["success"] is True, result["errors"]
+        assert Placement.objects.get().colleague == colleague
+        assert [user["email"] for user in result["new_users"]] == ["bea@rijksoverheid.nl"]
+
+    def test_no_account_on_a_staff_address_skips_the_opdracht(self):
+        result = self.run_import(_csv({}))
+
+        assert result["imported"] is False
+        assert result["errors"] == [
+            "Rij 2: alleen een applicatiebeheerder mag een gebruiker toevoegen op 'carl@rijksoverheid.nl'"
+        ]
+        assert not User.objects.filter(email="carl@rijksoverheid.nl").exists()
+
+
+class NewUsersTest(ImportTestCase):
+    """The result names the accounts it made: a typo in an address makes one no later upload removes."""
+
+    def test_new_users_are_named_with_their_address(self):
+        result = self.run_import(_csv({}))
+
+        assert result["new_users"] == [
+            {"name": "Bea Manager", "email": "bea@rijksoverheid.nl"},
+            {"name": "Carl Consultant", "email": "carl@rijksoverheid.nl"},
+        ]
+
+    def test_existing_users_and_a_reupload_name_nobody(self):
+        User.objects.create_user(email="carl@rijksoverheid.nl", first_name="Carl", last_name="Consultant")
+
+        first = self.run_import(_csv({}))
+        again = self.run_import(_csv({}))
+
+        assert [user["email"] for user in first["new_users"]] == ["bea@rijksoverheid.nl"]
+        assert again["new_users"] == []
+
+
+class ErrorTest(ImportTestCase):
+    def assert_skipped(self, row, message):
+        result = self.run_import(_csv({"Opdracht - naam": "Goed"}, {"Opdracht - naam": "Fout"} | row))
+
+        assert result["success"] is False
+        assert result["imported"] is True
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert any(error.startswith("Rij 3:") and message in error for error in result["errors"]), result["errors"]
+        return result
+
+    def test_invalid_date(self):
+        self.assert_skipped({"Opdracht - startdatum": "2026-01-01"}, "DD-MM-JJJJ")
+
+    def test_impossible_date(self):
+        self.assert_skipped({"Opdracht - einddatum": "31-02-2026"}, "einddatum")
+
+    def test_unknown_url(self):
+        self.assert_skipped(
+            {"Opdrachtgever 1 URL": "https://organisaties.overheid.nl/99999/Niets"}, "onbekende opdrachtgever"
+        )
+
+    def test_excluded_organization(self):
+        OrganizationUnit.objects.create(
+            name="Algemene Inlichtingen- en Veiligheidsdienst",
+            abbreviations=["AIVD"],
+            system_id="9633",
+            source_url=AIVD_URL + "/",
+        )
+
+        self.assert_skipped({"Opdrachtgever 2 URL": AIVD_URL}, "kan niet als opdrachtgever")
+
+    def test_invalid_email(self):
+        self.assert_skipped({"Consultant - email": "geen-adres"}, "ongeldig e-mailadres")
+
+    @override_settings(ALLOWED_EMAIL_DOMAINS=["@rijksoverheid.nl"])
+    def test_disallowed_email_domain(self):
+        self.assert_skipped({"Business manager - email": "bea@example.com"}, "geen overheidsadres")
+        assert not User.objects.filter(email="bea@example.com").exists()
+
+    def test_email_without_name(self):
+        self.assert_skipped({"Consultant - Voornaam": ""}, "voornaam en achternaam")
+
+    def test_name_without_email(self):
+        self.assert_skipped({"Consultant - email": ""}, "e-mailadres van de consultant ontbreekt")
+
+    def test_unknown_suborganization(self):
+        self.assert_skipped({"Consultant - Onderdeel": "Onbekend Onderdeel"}, "onbekend onderdeel")
+
+    def test_role_too_long(self):
+        self.assert_skipped({"Consultant - Rol": "x" * 31}, "langer dan 30")
+
+    def test_end_date_before_start_date(self):
+        self.assert_skipped(
+            {"Opdracht - startdatum": "31-12-2026", "Opdracht - einddatum": "01-01-2026"},
+            "einddatum ligt voor de startdatum",
+        )
+
+    def test_end_date_on_start_date_is_fine(self):
+        result = self.run_import(_csv({"Opdracht - startdatum": "01-01-2026", "Opdracht - einddatum": "01-01-2026"}))
+
+        assert result["success"] is True, result["errors"]
+
+    def test_opdracht_name_too_long(self):
+        self.assert_skipped({"Opdracht - naam": "F" * 201}, "opdrachtnaam is langer dan 200")
+
+    def test_email_too_long(self):
+        long_email = "carl@" + ".".join(["x" * 60] * 4) + ".rijksoverheid.nl"
+        self.assert_skipped({"Consultant - email": long_email}, "e-mailadres van de consultant is langer dan 254")
+
+    def test_first_name_too_long(self):
+        self.assert_skipped({"Business manager - voornaam": "x" * 151}, "voornaam van de business manager is langer")
+
+    def test_last_name_too_long(self):
+        self.assert_skipped({"Consultant - Achternaam": "x" * 151}, "achternaam van de consultant is langer")
+
+    def test_full_name_too_long(self):
+        self.assert_skipped(
+            {"Consultant - Voornaam": "x" * 100, "Consultant - Achternaam": "y" * 100}, "samen langer dan 199"
+        )
+
+    def test_second_primary_client_in_one_opdracht(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": BZK_URL},
+                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": AZ_URL},
+            )
+        )
+
+        assert result["imported"] is True
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert len(result["errors"]) == 1
+        assert result["errors"][0].startswith("Rij 4: een andere 'Opdrachtgever 1 URL' dan op rij 3")
+
+    def test_same_primary_client_on_two_rows_is_fine(self):
+        result = self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}, {"Opdrachtgever 1 URL": BZK_URL + "/"}))
+
+        assert result["success"] is True, result["errors"]
+
+    def test_missing_name(self):
+        result = self.run_import(_csv({"Opdracht - naam": ""}))
+
+        assert "opdrachtnaam ontbreekt" in result["errors"][0]
+        assert not Assignment.objects.exists()
+
+    def test_good_row_of_a_faulty_opdracht_is_skipped_too(self):
+        bad_follow_up = _later_row(
+            **{
+                "Opdracht - naam": "Fout",
+                "Consultant - email": "geen-adres",
+                "Consultant - Voornaam": "X",
+                "Consultant - Achternaam": "Y",
+            }
+        )
+        result = self.run_import(_csv({"Opdracht - naam": "Fout"}, bad_follow_up))
+
+        assert not Assignment.objects.exists()
+        assert [row[ERROR_COLUMN] for row in result["annotated_rows"]] == [
+            "opdracht overgeslagen: fout in rij 3",
+            "ongeldig e-mailadres 'geen-adres' bij de consultant",
+        ]
+        assert result["errors"] == ["Rij 3: ongeldig e-mailadres 'geen-adres' bij de consultant"]
+
+    def test_annotated_rows_are_the_whole_file_in_order(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "Ook goed"},
+            )
+            + EMPTY_ROW  # An empty row keeps its place too.
+        )
+
+        rows = result["annotated_rows"]
+        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout", "Ook goed", ""]
+        assert [row[ERROR_COLUMN] for row in rows] == ["", "ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ", "", ""]
+        # "Rij 3" is the third line of the file, header included.
+        assert result["errors"] == ["Rij 3: ongeldige startdatum 'nooit', gebruik DD-MM-JJJJ"]
+
+    def test_errors_are_listed_in_row_order(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "A"},
+                {"Opdracht - naam": "B", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "A", "Opdracht - einddatum": "nooit"},
+            )
+        )
+
+        assert [error.split(":")[0] for error in result["errors"]] == ["Rij 3", "Rij 4"]
+
+    def test_no_annotated_rows_without_errors(self):
+        assert self.run_import(_csv({}))["annotated_rows"] == []
+
+    def test_faulty_opdracht_makes_no_users(self):
+        self.assert_skipped(
+            {"Consultant - email": "fout@rijksoverheid.nl", "Opdracht - startdatum": "nooit"}, "startdatum"
+        )
+
+        assert not User.objects.filter(email="fout@rijksoverheid.nl").exists()
+
+    def test_missing_placement_id(self):
+        self.assert_skipped({PLACEMENT_ID: ""}, "plaatsing-id ontbreekt")
+
+    def test_missing_placement_id_on_an_open_request(self):
+        self.assert_skipped({PLACEMENT_ID: "", **NO_CONSULTANT}, "plaatsing-id ontbreekt")
+
+    def test_duplicate_placement_id_skips_both_opdrachten(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "A", PLACEMENT_ID: "dubbel"},
+                {"Opdracht - naam": "B", PLACEMENT_ID: "dubbel"},
+            )
+        )
+
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert result["errors"] == [
+            "Rij 3: plaatsing-id 'dubbel' staat ook op rij 4",
+            "Rij 4: plaatsing-id 'dubbel' staat ook op rij 3",
+        ]
+
+    def test_no_valid_opdracht_changes_nothing(self):
+        """A systematic error in every opdracht must not wipe the earlier import."""
+        self.run_import(_csv({"Opdracht - naam": "A"}, {"Opdracht - naam": "B"}))
+        before = set(Assignment.objects.values_list("public_id", flat=True))
+
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "A", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "B", "Consultant - Onderdeel": "Onbekend"},
+            )
+        )
+
+        assert result["imported"] is False
+        assert len(result["errors"]) == 2
+        assert [row[ERROR_COLUMN] != "" for row in result["annotated_rows"]] == [True, True]
+        assert set(Assignment.objects.values_list("public_id", flat=True)) == before
+
+    def test_file_without_rows_is_refused_and_changes_nothing(self):
+        self.run_import(_csv({}))
+
+        for content in (_csv(), _csv() + EMPTY_ROW):
+            result = self.run_import(content)
+
+            assert result["imported"] is False
+            assert result["errors"] == ["Het bestand bevat geen opdrachten."]
+            assert result["annotated_rows"] == []
+        assert Assignment.objects.count() == 1
+
+    def test_faulty_opdracht_is_removed_on_reupload(self):
+        self.run_import(_csv({"Opdracht - naam": "Fout"}))
+
+        self.assert_skipped({"Opdracht - startdatum": "nooit"}, "startdatum")
+
+
+def _grant(user, *codenames):
+    user.user_permissions.add(*Permission.objects.filter(codename__in=codenames))
+
+
+class ImportViewTest(ImportTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("assignment-import-csv")
+        Group.objects.get_or_create(name=ROLE_USER_ADMIN)[0].user_set.add(self.creator)
+        # The groups carry their permissions only once ``setup_roles`` ran; grant them directly.
+        _grant(self.creator, "add_assignment", "add_service", "add_placement", "add_colleague", "add_user")
+        self.client.force_login(self.creator)
+
+    def upload(self, content, name="opdrachten.csv"):
+        return self.client.post(self.url, {"csv_file": SimpleUploadedFile(name, content, content_type="text/csv")})
+
+    def test_get_offers_the_three_downloads(self):
+        content = self.client.get(self.url).content.decode()
+
+        assert "Opdrachten importeren" in content
+        assert "opdracht_import_voorbeeld.csv" in content
+        assert "opdracht_import_toelichting.html" in content
+        assert "opdrachtgevers_koppeltabel.csv" in content
+
+    def test_import_asks_for_confirmation(self):
+        """An upload updates and deletes earlier imported records, so one click must not do it unasked (WCAG 3.3.4)."""
+        content = self.client.get(self.url).content.decode()
+
+        assert 'data-confirm="Weet je zeker dat je dit bestand wilt importeren?' in content
+        assert "Dat is niet terug te draaien." in content
+
+    def test_downloads_exist(self):
+        static = Path(__file__).resolve().parents[1] / "static"
+        for name in (
+            "opdracht_import_voorbeeld.csv",
+            "opdracht_import_toelichting.html",
+            "opdrachtgevers_koppeltabel.csv",
+        ):
+            assert (static / name).is_file(), name
+
+    def test_success(self):
+        response = self.upload(_csv({}).encode())
+
+        assert "Import geslaagd" in response.content.decode()
+        assert Assignment.objects.count() == 1
+
+    def test_utf8_bom_is_stripped(self):
+        response = self.upload(b"\xef\xbb\xbf" + _csv({}).encode())
+
+        assert "Import geslaagd" in response.content.decode()
+
+    def test_not_utf8(self):
+        response = self.upload(_csv({"Opdracht - omschrijving": "café"}).encode("latin-1"))
+
+        assert "geen UTF-8" in response.content.decode()
+
+    def test_no_file(self):
+        response = self.client.post(self.url, {})
+
+        assert "Geen bestand geüpload" in response.content.decode()
+
+    def test_wrong_file_type(self):
+        response = self.upload(b"niets", name="opdrachten.txt")
+
+        assert "Ongeldig bestandstype" in response.content.decode()
+
+    def test_refused_file_is_an_error_on_the_field(self):
+        """The message is wired to the file field, so a screen reader reads it there too (WCAG 3.3.1)."""
+        content = self.upload(b"niets", name="opdrachten.txt").content.decode()
+
+        assert re.search(r'<nldd-file-field[^>]*\binvalid unmet="error-csv_file-1"', content)
+        assert re.search(r'<nldd-validation-item id="error-csv_file-1">\s*Ongeldig bestandstype', content)
+        # Only at the field: in the banner too, a screen reader would read it twice.
+        assert content.count("Ongeldig bestandstype") == 1
+        assert "Er is niets gewijzigd; de melding staat bij het veld CSV-bestand." in content
+
+    def test_title_and_focus_name_the_outcome(self):
+        """After the POST the page looks the same; the title and the focused banner say what happened."""
+        failed = self.client.post(self.url, {}).content.decode()
+        assert re.search("<title>\\s*Import mislukt\\s+\u2013\\s+Opdrachten importeren", failed)
+        assert re.search(r'<nldd-banner variant="critical"[^>]*data-focus-on-load', failed)
+
+        succeeded = self.upload(_csv({}).encode()).content.decode()
+        assert re.search("<title>\\s*Import geslaagd\\s+\u2013", succeeded)
+        assert re.search(r'<nldd-banner variant="success"[^>]*data-focus-on-load', succeeded)
+        assert "invalid unmet" not in succeeded
+
+        partial = self.upload(_csv({}, {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"}).encode())
+        partial = partial.content.decode()
+        assert re.search("<title>\\s*Import gedeeltelijk geslaagd\\s+\u2013", partial)
+        assert partial.count("data-focus-on-load") == 1, "only the outcome, not the row errors below it"
+        assert "invalid unmet" not in partial, "row errors are no error of the file field"
+
+    def test_get_has_the_plain_title(self):
+        content = self.client.get(self.url).content.decode()
+
+        assert re.search(r"<title>\s*Opdrachten importeren", content)
+        assert "data-focus-on-load" not in content
+
+    def row_errors_below_banners(self, content, first_error="Rij 3:"):
+        """The row errors sit after the last banner, as plain content under their own heading."""
+        last_banner = content.rindex("</nldd-banner>")
+        assert content.index("<h2>Fouten per rij</h2>") > last_banner
+        assert content.index(first_error) > last_banner
+
+    def test_partial_import_keeps_the_row_errors_out_of_the_alert(self):
+        """role="alert" reads the whole banner at once: only the summary and the link go in it (WCAG 4.1.3)."""
+        content = self.upload(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
+                {"Opdracht - naam": "Ook fout", "Opdracht - einddatum": "nooit"},
+            ).encode()
+        ).content.decode()
+
+        self.row_errors_below_banners(content)
+        assert "Er zijn 2 fouten gevonden; de opdrachten met een fout zijn overgeslagen." in content
+        # The focused banner names the skipped rows: the alert is not read out after a load (WCAG 3.3.1).
+        assert re.search(
+            r'<nldd-banner variant="warning"[^>]*supporting-text="Er zijn 2 fouten gevonden; '
+            r'de opdrachten met een fout zijn overgeslagen\."[^>]*data-focus-on-load',
+            content,
+        )
+        assert "Download je bestand met de foutmeldingen (CSV)" in content
+
+    def test_no_valid_opdracht_is_a_failed_import(self):
+        content = self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode()).content.decode()
+
+        assert 'variant="warning"' not in content
+        assert re.search(r'<nldd-banner variant="critical" text="Import mislukt"[^>]*data-focus-on-load', content)
+        assert re.search("<title>\\s*Import mislukt", content)
+        assert "Geen enkele opdracht kon worden geïmporteerd: er is 1 fout gevonden. Er is niets gewijzigd." in content
+        assert "invalid unmet" not in content, "row errors are no error of the file field"
+        assert reverse("assignment-import-errors") in content
+        self.row_errors_below_banners(content, first_error="Rij 2:")
+
+    def test_counts_leave_out_zeros_and_use_the_singular(self):
+        first = self.upload(_csv({}).encode()).content.decode()
+
+        assert "Opdrachten: <strong>1</strong> nieuw</li>" in first
+        assert "Aanvragen: niets gewijzigd" in first
+        assert "bijgewerkt" not in first
+        assert "<strong>1</strong> nieuwe opdrachtrol aangemaakt" in first
+        assert "<strong>2</strong> nieuwe gebruikers aangemaakt" in first
+
+        again = self.upload(_csv({}).encode()).content.decode()
+
+        assert "Opdrachten: niets gewijzigd" in again
+        assert "nieuwe gebruiker" not in again
+        assert "rolnaam" not in again
+
+    def test_new_users_are_listed_below_the_banner(self):
+        content = self.upload(_csv({}).encode()).content.decode()
+
+        heading = content.index("<h2>Nieuwe gebruikers</h2>")
+        assert heading > content.rindex("</nldd-banner>")
+        assert content.index("Carl Consultant (carl@rijksoverheid.nl)") > heading
+        assert reverse("admin-users") in content[heading:]
+
+    def test_annotated_file_download(self):
+        response = self.upload(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - startdatum": "nooit"},
+                delimiter=";",
+            ).encode()
+        )
+
+        content = response.content.decode()
+        assert "Import gedeeltelijk geslaagd" in content
+        assert reverse("assignment-import-errors") in content
+
+        download = self.client.get(reverse("assignment-import-errors"))
+        assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_fouten.csv"'
+        rows = list(csv.DictReader(StringIO(download.content.decode("utf-8-sig")), delimiter=";"))
+        assert [row["Opdracht - naam"] for row in rows] == ["Goed", "Fout"]
+        assert rows[0][ERROR_COLUMN] == ""
+        assert "startdatum" in rows[1][ERROR_COLUMN]
+
+    def test_reuploading_the_downloaded_file_keeps_one_error_column(self):
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
+        first = self.client.get(reverse("assignment-import-errors"))
+        assert first.status_code == 200
+        downloaded = first.content
+
+        self.upload(downloaded)
+
+        header = self.client.get(reverse("assignment-import-errors")).content.decode("utf-8-sig").splitlines()[0]
+        assert header.split(",").count(ERROR_COLUMN) == 1
+
+    def test_error_download_is_gone_after_a_clean_upload(self):
+        self.upload(_csv({"Opdracht - startdatum": "nooit"}).encode())
+        self.upload(_csv({}).encode())
+
+        assert self.client.get(reverse("assignment-import-errors")).status_code == 404
+
+
+class ImportPermissionTest(TestCase):
+    """Importing makes users and replaces opdrachten: Business Manager and Gebruikersbeheerder both."""
+
+    BUSINESS_MANAGER = ("add_assignment", "add_service", "add_placement", "add_colleague")
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="importeur@rijksoverheid.nl")
+        self.client.force_login(self.user)
+
+    def assert_status(self, status):
+        assert self.client.get(reverse("assignment-import-csv")).status_code == status
+        assert self.client.post(reverse("assignment-import-csv")).status_code == status
+        if status == 403:
+            assert self.client.get(reverse("assignment-import-errors")).status_code == 403
+
+    def test_requires_login(self):
+        self.client.logout()
+
+        response = self.client.get(reverse("assignment-import-csv"))
+
+        assert response.status_code == 302
+
+    def test_no_permissions_is_refused(self):
+        self.assert_status(403)
+
+    def test_business_manager_alone_is_refused(self):
+        _grant(self.user, *self.BUSINESS_MANAGER)
+
+        self.assert_status(403)
+
+    def test_user_admin_alone_is_refused(self):
+        _grant(self.user, "add_user", "change_user", "view_user", "delete_user")
+
+        self.assert_status(403)
+
+    def test_both_roles_may_import(self):
+        _grant(self.user, *self.BUSINESS_MANAGER, "add_user")
+
+        self.assert_status(200)

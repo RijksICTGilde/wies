@@ -2,12 +2,10 @@ import html as html_module
 import json
 import re
 from collections import Counter
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import Client, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
@@ -25,215 +23,19 @@ from wies.core.models import (
     Placement,
     Service,
     Skill,
+    Suborganization,
 )
 from wies.core.services.organizations import build_org_hierarchy, get_org_descendant_ids
 from wies.core.tests.role_helpers import grant_business_manager, grant_consultant, make_business_manager_user
-from wies.core.views import (
-    PlacementListView,
-    _build_assignment_panel_data,
-    _get_colleague_assignments,
-)
+from wies.core.views.panels import build_assignment_panel_data, get_colleague_assignments
+from wies.core.views.placements import PlacementFilters
 from wies.core.visibility_rules import PRIVACY_BM, PRIVACY_BM_OWNED, PRIVACY_OWN
 
 User = get_user_model()
 
 
-class PlacementImportTest(TestCase):
-    """Tests for CSV placement import view functionality"""
-
-    def setUp(self):
-        """Create test data"""
-        self.client = Client()
-        self.import_url = reverse("assignment-import-csv")
-
-        # Create authenticated user with all required permissions
-        self.auth_user = User.objects.create_user(
-            email="test@rijksoverheid.nl",
-            first_name="Test",
-            last_name="User",
-        )
-        add_assignment_perm = Permission.objects.get(codename="add_assignment")
-        add_service_perm = Permission.objects.get(codename="add_service")
-        add_placement_perm = Permission.objects.get(codename="add_placement")
-        add_colleague_perm = Permission.objects.get(codename="add_colleague")
-        self.auth_user.user_permissions.add(
-            add_assignment_perm, add_service_perm, add_placement_perm, add_colleague_perm
-        )
-
-        # Create user without permissions
-        self.no_perm_user = User.objects.create_user(
-            email="noperm@rijksoverheid.nl",
-            first_name="No",
-            last_name="Permission",
-        )
-
-        # Create user with only some permissions (missing add_service)
-        self.partial_perm_user = User.objects.create_user(
-            email="partial@rijksoverheid.nl",
-            first_name="Partial",
-            last_name="Permission",
-        )
-        self.partial_perm_user.user_permissions.add(add_assignment_perm, add_placement_perm, add_colleague_perm)
-
-    def _create_csv_file(self, content):
-        """Helper to create a CSV file upload"""
-        return SimpleUploadedFile("placements.csv", content.encode("utf-8"), content_type="text/csv")
-
-    def test_import_requires_login(self):
-        """Test that import endpoint requires authentication"""
-        response = self.client.get(self.import_url)
-        assert response.status_code == 302
-        assert response.url.startswith("/inloggen/")
-
-    def test_import_requires_all_permissions(self):
-        """Test that import requires all four add permissions (assignment, service, placement, colleague)"""
-        # Test with no permissions
-        self.client.force_login(self.no_perm_user)
-        response = self.client.get(self.import_url)
-        assert response.status_code == 403
-
-        # Test with partial permissions
-        self.client.force_login(self.partial_perm_user)
-        response = self.client.get(self.import_url)
-        assert response.status_code == 403
-
-    def test_import_get_returns_form(self):
-        """Test that GET request returns the import form"""
-        self.client.force_login(self.auth_user)
-        response = self.client.get(self.import_url)
-
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "Plaatsingen" in content
-        assert "csv_file" in content
-        assert "example_assignment_import.csv" in content
-
-    def test_import_requires_file_upload(self):
-        """Test that import requires a file to be uploaded"""
-        self.client.force_login(self.auth_user)
-        response = self.client.post(self.import_url, {})
-
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "Geen bestand geüpload" in content
-
-    def test_import_validates_csv_file_type(self):
-        """Test that import validates file is a CSV"""
-        self.client.force_login(self.auth_user)
-        txt_file = SimpleUploadedFile("placements.txt", b"not a csv", content_type="text/plain")
-
-        response = self.client.post(self.import_url, {"csv_file": txt_file})
-
-        assert response.status_code == 200
-        content = response.content.decode()
-        assert "Ongeldig bestandstype" in content
-
-    @patch("wies.core.views.create_assignments_from_csv")
-    def test_import_successful_result_display(self, mock_create_placements):
-        """Test that successful import displays correct result information"""
-        # Mock the service function to return success
-        mock_create_placements.return_value = {
-            "success": True,
-            "colleagues_created": 2,
-            "assignments_created": 1,
-            "services_created": 3,
-            "skills_created": 2,
-            "placements_created": 3,
-            "errors": ["Warning: Some optional data was missing"],
-        }
-
-        self.client.force_login(self.auth_user)
-        csv_content = """assignment_name,assignment_description,assignment_owner,assignment_owner_email,assignment_organization_tooi,assignment_start_date,assignment_end_date,service_skill,placement_colleague_name,placement_colleague_email
-Test Assignment,Test Description,John Owner,john@rijksoverheid.nl,,01-01-2024,31-12-2024,Python,Jane Colleague,jane@rijksoverheid.nl"""
-        csv_file = self._create_csv_file(csv_content)
-
-        response = self.client.post(self.import_url, {"csv_file": csv_file})
-
-        assert response.status_code == 200
-        content = response.content.decode()
-
-        # Check success message
-        assert "Import geslaagd" in content
-
-        # Check all counts are displayed
-        assert "3" in content  # placements_created
-        assert "2" in content  # colleagues_created
-        assert "1" in content  # assignments_created
-
-        # Check warnings are displayed
-        assert "Waarschuwingen" in content
-        assert "Warning: Some optional data was missing" in content
-
-        # Verify the service function was called with CSV content
-        mock_create_placements.assert_called_once()
-        call_args = mock_create_placements.call_args[0][1]
-        assert "Test Assignment" in call_args
-
-    @patch("wies.core.views.create_assignments_from_csv")
-    def test_import_error_result_display(self, mock_create_placements):
-        """Test that failed import displays error messages properly"""
-        # Mock the service function to return failure
-        mock_create_placements.return_value = {
-            "success": False,
-            "colleagues_created": 0,
-            "assignments_created": 0,
-            "services_created": 0,
-            "skills_created": 0,
-            "placements_created": 0,
-            "errors": [
-                "Missing required column: assignment_name",
-                "Invalid email format in row 2",
-            ],
-        }
-
-        self.client.force_login(self.auth_user)
-        csv_content = "invalid,csv,format"
-        csv_file = self._create_csv_file(csv_content)
-
-        response = self.client.post(self.import_url, {"csv_file": csv_file})
-
-        assert response.status_code == 200
-        content = response.content.decode()
-
-        # Check error message
-        assert "Import mislukt" in content
-
-        # Check both error messages are displayed
-        assert "Missing required column: assignment_name" in content
-        assert "Invalid email format in row 2" in content
-
-        # Verify the service function was called
-        mock_create_placements.assert_called_once()
-
-    @patch("wies.core.views.create_assignments_from_csv")
-    def test_import_strips_utf8_bom(self, mock_create_placements):
-        """Test that a UTF-8 BOM at the start of the file is stripped before parsing"""
-        mock_create_placements.return_value = {
-            "success": True,
-            "colleagues_created": 0,
-            "assignments_created": 0,
-            "services_created": 0,
-            "skills_created": 0,
-            "placements_created": 0,
-            "errors": [],
-        }
-
-        self.client.force_login(self.auth_user)
-        csv_content = "assignment_name,assignment_description\nTest,Desc"
-        csv_file = SimpleUploadedFile(
-            "placements.csv", b"\xef\xbb\xbf" + csv_content.encode("utf-8"), content_type="text/csv"
-        )
-
-        response = self.client.post(self.import_url, {"csv_file": csv_file})
-
-        assert response.status_code == 200
-        mock_create_placements.assert_called_once()
-        passed_content = mock_create_placements.call_args[0][1]
-        assert passed_content.startswith("assignment_name")
-
-
 class PlacementListHistoricalFilterTest(TestCase):
-    """Tests for historical placement filtering in PlacementListView"""
+    """Tests for historical placement filtering in the Wie zit waar? list"""
 
     def setUp(self):
         """Create test data"""
@@ -280,7 +82,7 @@ class PlacementListHistoricalFilterTest(TestCase):
             source="wies",
         )
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_historical_placements_excluded(self, mock_timezone):
         """Test that placements ending before today are excluded from list"""
         # Mock today as 2024-06-15
@@ -295,14 +97,12 @@ class PlacementListHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        view = PlacementListView()
-        view.request = request
-        qs = view.get_queryset()
+        qs = PlacementFilters(request).matching_placements().distinct()
 
         # Verify placement is NOT in queryset
         assert placement not in qs, "Historical placement should be excluded"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_current_placements_included(self, mock_timezone):
         """Test that placements ending today are included (boundary test)"""
         # Mock today as 2024-06-15
@@ -318,14 +118,12 @@ class PlacementListHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        view = PlacementListView()
-        view.request = request
-        qs = view.get_queryset()
+        qs = PlacementFilters(request).matching_placements().distinct()
 
         # Verify placement IS in queryset
         assert placement in qs, "Placement ending today should be included"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_future_placements_included(self, mock_timezone):
         """Test that placements ending in the future are included"""
         # Mock today as 2024-06-15
@@ -341,14 +139,12 @@ class PlacementListHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        view = PlacementListView()
-        view.request = request
-        qs = view.get_queryset()
+        qs = PlacementFilters(request).matching_placements().distinct()
 
         # Verify placement IS in queryset
         assert placement in qs, "Future placement should be included"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_hierarchical_date_inheritance_service_level(self, mock_timezone):
         """Test that filtering uses service dates when period_source='SERVICE'"""
         # Mock today as 2024-06-15
@@ -382,14 +178,12 @@ class PlacementListHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        view = PlacementListView()
-        view.request = request
-        qs = view.get_queryset()
+        qs = PlacementFilters(request).matching_placements().distinct()
 
         # Verify placement is NOT in queryset (service ended yesterday)
         assert placement not in qs, "Placement with service ending yesterday should be excluded"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_hierarchical_date_inheritance_assignment_level(self, mock_timezone):
         """Test that filtering uses assignment dates when service uses period_source='ASSIGNMENT'"""
         # Mock today as 2024-06-15
@@ -423,9 +217,7 @@ class PlacementListHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        view = PlacementListView()
-        view.request = request
-        qs = view.get_queryset()
+        qs = PlacementFilters(request).matching_placements().distinct()
 
         # Verify placement is NOT in queryset (assignment ended yesterday)
         assert placement not in qs, "Placement with assignment ending yesterday should be excluded"
@@ -663,11 +455,9 @@ class AssignmentServicesFutureAndCountTest(TestCase):
         assert rows[0]["period_label"] is None
         assert rows[0]["privacy_warning_text"] == PRIVACY_BM
 
-    @patch("wies.core.views.timezone")
     @patch("wies.core.editables.assignment.timezone")
-    def test_team_count_excludes_hidden_placement(self, mock_ed_tz, mock_views_tz):
-        for m in (mock_ed_tz, mock_views_tz):
-            m.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_team_count_excludes_hidden_placement(self, mock_ed_tz):
+        mock_ed_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
         assignment = Assignment.objects.create(name="Mixed", source="wies", owner=self.colleague_bob)
         active = Service.objects.create(assignment=assignment, description="a", skill=self.skill, source="wies")
         ended = Service.objects.create(
@@ -690,8 +480,8 @@ class AssignmentServicesFutureAndCountTest(TestCase):
             source="wies",
         )
 
-        unrelated = _build_assignment_panel_data(assignment, self._request(self.user_unrelated))
-        business_manager = _build_assignment_panel_data(assignment, self._request(self.user_bdm))
+        unrelated = build_assignment_panel_data(assignment, self._request(self.user_unrelated))
+        business_manager = build_assignment_panel_data(assignment, self._request(self.user_bdm))
 
         assert len(unrelated["team_rows"]) == 1, "hidden ended placement must not be listed"
         assert len(business_manager["team_rows"]) == 2, "Business Manager sees both"
@@ -787,9 +577,26 @@ class PlacementPanelVisibilityTest(TestCase):
         assert 'text="Gepland"' not in body
         assert PRIVACY_BM in body
 
+    def test_team_row_shows_the_onderdeel(self):
+        self.colleague_alice.suborganization = Suborganization.objects.create(name="Rijks ICT Gilde")
+        self.colleague_alice.save()
+        pl = self._placement(start=date(2026, 1, 1), end=None, owner=self.colleague_bob)
+        self.client.force_login(self.user_alice)
 
+        body = self.client.get(
+            reverse("home") + f"?opdracht={pl.service.assignment.public_id}",
+            headers={"HX-Request": "true", "HX-Target": "side-panel-content"},
+        ).content.decode()
+
+        assert '<span class="wies-text-secondary">· Rijks ICT Gilde</span>' in body
+
+
+# Every view and helper the request passes through reads the clock, so freeze
+# it at the source: patching one module's ``timezone`` let the rest drift past
+# the placement's end date.
+@patch("django.utils.timezone.now", Mock(return_value=datetime(2026, 6, 15, 12, tzinfo=UTC)))
 class OwnRoleSheetPermissionTest(TestCase):
-    """``?opdracht=&teamlid=`` opens the right sheet for who asks.
+    """``?opdracht=&bewerken=<service>`` opens the right sheet for who asks.
 
     A placed colleague may edit their own role description but not the role,
     hours or period, so their row opens "Taken wijzigen" with the role
@@ -824,12 +631,10 @@ class OwnRoleSheetPermissionTest(TestCase):
 
     def _sheet(self, user, pl):
         self.client.force_login(user)
-        url = reverse("home") + f"?opdracht={pl.service.assignment.public_id}&teamlid={pl.service.public_id}"
+        url = reverse("home") + f"?opdracht={pl.service.assignment.public_id}&bewerken={pl.service.public_id}"
         return self.client.get(url, headers=self.HX)
 
-    @patch("wies.core.views.timezone")
-    def test_own_row_opens_the_description_sheet_with_the_role_read_only(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_own_row_opens_the_description_sheet_with_the_role_read_only(self):
         # Bob owns the assignment; Alice is only the placed colleague.
         pl = self._placement(owner=self.colleague_bob)
 
@@ -844,9 +649,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         # The back button leads to the opdracht panel, not to a person.
         assert 'back-text="Test"' in body
 
-    @patch("wies.core.views.timezone")
-    def test_owner_gets_the_full_member_form(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_owner_gets_the_full_member_form(self):
         # Bob owns the assignment and holds the Business Manager role, so he may edit every
         # field (ownership alone no longer grants edit rights).
         grant_business_manager(self.user_bob)
@@ -857,9 +660,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Teamlid wijzigen" in body
         assert "Taken wijzigen" not in body
 
-    @patch("wies.core.views.timezone")
-    def test_own_row_menu_says_mijn(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_own_row_menu_says_mijn(self):
         grant_business_manager(self.user_bob)
         pl = self._placement(owner=self.colleague_bob)
         panel = reverse("home") + f"?opdracht={pl.service.assignment.public_id}"
@@ -879,9 +680,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Profiel bekijken" in bob
         assert "Mijn" not in bob
 
-    @patch("wies.core.views.timezone")
-    def test_a_row_without_actions_is_one_link_to_the_person_with_a_chevron(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_a_row_without_actions_is_one_link_to_the_person_with_a_chevron(self):
         grant_business_manager(self.user_bob)
         pl = self._placement(owner=self.colleague_bob)
         panel = reverse("home") + f"?opdracht={pl.service.assignment.public_id}"
@@ -909,9 +708,7 @@ class OwnRoleSheetPermissionTest(TestCase):
         assert "Acties voor Alice" in bob
         assert 'icon="chevron-right"' not in bob
 
-    @patch("wies.core.views.timezone")
-    def test_someone_elses_row_stays_the_read_only_panel(self, mock_tz):
-        mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
+    def test_someone_elses_row_stays_the_read_only_panel(self):
         pl = self._placement(owner=self.colleague_bob)
 
         body = self._sheet(self.user_carol, pl).content.decode()
@@ -960,38 +757,38 @@ class ColleagueProfileFutureVisibilityTest(TestCase):
             source="wies",
         )
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_future_placement_visible_on_own_profile(self, mock_tz):
         mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
         self._future_placement_for_alice()
 
-        assignments = _get_colleague_assignments(self._request(self.user_alice), self.colleague_alice)
+        assignments = get_colleague_assignments(self._request(self.user_alice), self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert len(historical) == 1
         assert historical[0]["period_label"] is None
         assert historical[0]["privacy_warning_text"] == PRIVACY_OWN
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_future_placement_visible_to_bdm_on_other_profile(self, mock_tz):
         # A Business Manager (Business Manager role) viewing an unrelated colleague's profile
         # still sees the future placement, with the Business Manager note.
         mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
         self._future_placement_for_alice()
 
-        assignments = _get_colleague_assignments(self._request(self.user_bdm), self.colleague_alice)
+        assignments = get_colleague_assignments(self._request(self.user_bdm), self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert len(historical) == 1
         assert historical[0]["period_label"] is None
         assert historical[0]["privacy_warning_text"] == PRIVACY_BM
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_future_placement_hidden_from_unrelated_profile_viewer(self, mock_tz):
         mock_tz.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
         self._future_placement_for_alice()
 
-        assignments = _get_colleague_assignments(self._request(self.user_unrelated), self.colleague_alice)
+        assignments = get_colleague_assignments(self._request(self.user_unrelated), self.colleague_alice)
 
         assert assignments == []
 
@@ -1106,29 +903,27 @@ class PlacementListFutureVisibilityTest(TestCase):
         mock_timezone.now.return_value = Mock(date=Mock(return_value=date(2026, 6, 15)))
         request = RequestFactory().get(self.list_url)
         request.user = user
-        view = PlacementListView()
-        view.request = request
-        return view.get_queryset()
+        return PlacementFilters(request).matching_placements().distinct()
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_future_placement_hidden_from_unrelated(self, mock_tz):
         pl = self._future_placement(owner=self.colleague_bob)
         assert pl not in self._queryset_as(self.user_unrelated, mock_tz)
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_future_placement_hidden_from_user_without_colleague(self, mock_tz):
         pl = self._future_placement(owner=self.colleague_bob)
         user = User.objects.create_user(email="admin@rijksoverheid.nl")
         assert pl not in self._queryset_as(user, mock_tz)
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_future_placement_hidden_from_placed_colleague(self, mock_tz):
         # The list is active-only: even the placed colleague does not see their
         # own planned placement here (they see it on their profile instead).
         pl = self._future_placement(owner=self.colleague_bob)
         assert pl not in self._queryset_as(self.user_alice, mock_tz)
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_future_placement_hidden_from_bdm(self, mock_tz):
         # Likewise a Business Manager (the role that sees planned placements elsewhere):
         # planned placements do not appear on the list.
@@ -1136,7 +931,7 @@ class PlacementListFutureVisibilityTest(TestCase):
         pl = self._future_placement(owner=self.colleague_bob)
         assert pl not in self._queryset_as(self.user_bob, mock_tz)
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_active_placement_visible_to_unrelated(self, mock_tz):
         assignment = Assignment.objects.create(name="Active", source="wies", owner=self.colleague_bob)
         service = Service.objects.create(assignment=assignment, description="s", skill=self.skill, source="wies")
@@ -1203,7 +998,7 @@ class ColleagueAssignmentsHistoricalFilterTest(TestCase):
         # Create test skill
         self.skill = Skill.objects.create(name="Python Developer")
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_colleague_panel_excludes_historical_placements(self, mock_timezone):
         """Test that colleague panel filters out placements ending before today"""
         # Mock today as 2024-06-15
@@ -1255,7 +1050,7 @@ class ColleagueAssignmentsHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        assignments = _get_colleague_assignments(request, self.colleague)
+        assignments = get_colleague_assignments(request, self.colleague)
 
         # Verify only current assignment is in active list
         active = [a for a in assignments if not a["historical"]]
@@ -1264,7 +1059,7 @@ class ColleagueAssignmentsHistoricalFilterTest(TestCase):
         assert assignment_b.id in active_ids, "Current assignment should be in panel"
         assert assignment_a.id not in active_ids, "Historical assignment should be excluded"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_colleague_panel_includes_current_placements(self, mock_timezone):
         """Test that colleague panel includes placements ending today (boundary test)"""
         # Mock today as 2024-06-15
@@ -1296,7 +1091,7 @@ class ColleagueAssignmentsHistoricalFilterTest(TestCase):
         request = factory.get(self.list_url)
         request.user = self.auth_user
 
-        assignments = _get_colleague_assignments(request, self.colleague)
+        assignments = get_colleague_assignments(request, self.colleague)
 
         # Verify assignment ending today is included
         active = [a for a in assignments if not a["historical"]]
@@ -1353,7 +1148,7 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         request.user = user
         return request
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_historical_assignments_visible_to_colleague_themselves(self, mock_timezone):
         """Colleague sees their own historical assignments in their panel."""
         mock_now = Mock()
@@ -1372,13 +1167,13 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_alice)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         ids = [a["id"] for a in historical]
         assert assignment.id in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_historical_assignments_visible_to_bdm(self, mock_timezone):
         """A Business Manager (Business Manager role) sees historical placements of colleagues."""
         mock_now = Mock()
@@ -1401,13 +1196,13 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_bdm)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         ids = [a["id"] for a in historical]
         assert assignment.id in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_historical_assignments_hidden_from_unrelated_user(self, mock_timezone):
         """Unrelated user must NOT see historical assignments."""
         mock_now = Mock()
@@ -1430,12 +1225,12 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_unrelated)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert historical == []
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_historical_and_current_assignments_separated(self, mock_timezone):
         """Current assignments are not historical, historical ones are flagged."""
         mock_now = Mock()
@@ -1469,7 +1264,7 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_alice)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         active = [a for a in assignments if not a["historical"]]
         historical = [a for a in assignments if a["historical"]]
@@ -1481,7 +1276,7 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         assert old_assignment.id in historical_ids
         assert current_assignment.id not in historical_ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_ended_bm_assignments_hidden_from_unrelated_user(self, mock_timezone):
         """Unrelated user must NOT see ended BM assignments in historical list."""
         mock_now = Mock()
@@ -1498,12 +1293,12 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_unrelated)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert historical == [], "Unrelated user should not see ended BM assignments"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_no_crash_for_user_without_colleague(self, mock_timezone):
         """User without a linked Colleague must not crash and must not see historical data."""
         mock_now = Mock()
@@ -1531,12 +1326,12 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(user_no_colleague)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert historical == [], "User without colleague should not see historical assignments"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_active_placements_visible_to_unrelated_user(self, mock_timezone):
         """Unrelated user can see active placements (no over-filtering)."""
         mock_now = Mock()
@@ -1560,13 +1355,13 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_unrelated)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         active = [a for a in assignments if not a["historical"]]
         active_ids = [a["id"] for a in active]
         assert assignment.id in active_ids, "Unrelated user should see active assignments"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_bm_sees_own_ended_placement_on_own_assignment(self, mock_timezone):
         """An owner who is also the placed colleague sees their ended placement.
 
@@ -1597,13 +1392,13 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_alice)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         ids = [a["id"] for a in historical]
         assert assignment.id in ids, "Placed colleague should see their own ended placement"
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_other_bm_cannot_see_ended_bm_assignments(self, mock_timezone):
         """A non-Business-Manager owner of a different assignment sees no ended BM assignments.
 
@@ -1631,21 +1426,21 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_bob)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert historical == [], (
             "Non-Business Manager owner of a different assignment should not see ended BM assignments"
         )
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_ended_bm_role_shown_to_bdm_with_note(self, mock_timezone):
         """An ended assignment owned by a colleague (but with no placement on it)
         is surfaced on that colleague's profile only to a Business Manager, with
         the PRIVACY_BM_OWNED note.
 
         This is the role branch of ``evaluate_assignment_visibility``, reached from
-        ``_get_colleague_assignments``: a separate path from the placement-based
+        ``get_colleague_assignments``: a separate path from the placement-based
         PRIVACY_OWN/PRIVACY_BM rule, and its own note, because no consultant is
         placed on the row and "de consultant" would not fit.
         """
@@ -1665,14 +1460,14 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
 
         # A Business Manager viewer (not the owner) sees it on Alice's profile.
         request = self._make_request(self.user_bdm)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         entry = next((a for a in historical if a["id"] == assignment.id), None)
         assert entry is not None, "Business Manager should see the ended BM assignment"
         assert entry["privacy_warning_text"] == PRIVACY_BM_OWNED
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.panels.timezone")
     def test_ended_bm_role_hidden_from_non_bdm_owner(self, mock_timezone):
         """The owner viewing their OWN profile does not see their ended owned
         assignment without the Business Manager role: the gate is the role, not
@@ -1690,7 +1485,7 @@ class ColleagueAssignmentsHistoricalVisibilityTest(TestCase):
         )
 
         request = self._make_request(self.user_alice)
-        assignments = _get_colleague_assignments(request, self.colleague_alice)
+        assignments = get_colleague_assignments(request, self.colleague_alice)
 
         historical = [a for a in assignments if a["historical"]]
         assert next((a for a in historical if a["id"] == assignment.id), None) is None, (
@@ -1726,7 +1521,7 @@ class OrgDescendantHelperTest(TestCase):
 
 
 class PlacementOrganizationFilterTest(TestCase):
-    """Tests for organization filtering in PlacementListView."""
+    """Tests for organization filtering in the Wie zit waar? list."""
 
     def setUp(self):
         self.auth_user = User.objects.create_user(
@@ -1771,9 +1566,7 @@ class PlacementOrganizationFilterTest(TestCase):
         factory = RequestFactory()
         request = factory.get("/", params)
         request.user = self.auth_user
-        view = PlacementListView()
-        view.request = request
-        return view.get_queryset()
+        return PlacementFilters(request).matching_placements().distinct()
 
     def test_org_filter_rejects_sequential_pk(self):
         """Anti-enumeration: the org's integer pk is not a usable filter token, so
@@ -1926,16 +1719,11 @@ class OrgFilterCountCrossFilterTest(TestCase):
     def _sidebar_org_counts(self, params: dict) -> dict[str, int]:
         """{org_id (str): count} from the Opdrachtgever sidebar group's top_options.
 
-        Built by calling the view directly — the app uses Jinja2, so the test
-        client never populates response.context.
+        Read from ``context_data``: the app uses Jinja2, so the test client never
+        populates response.context, but the view returns a TemplateResponse.
         """
-        request = RequestFactory().get(reverse("home"), params)
-        request.user = self.user
-        view = PlacementListView()
-        view.request = request
-        view.kwargs = {}
-        view.object_list = view.get_queryset()
-        context = view.get_context_data()
+        self.client.force_login(self.user)
+        context = self.client.get(reverse("home"), params).context_data
         org_group = next(g for g in context["filter_groups"] if g["name"] == "organisatie")
         return {opt["value"]: opt["count"] for opt in org_group["top_options"] if opt["param"] == "org"}
 
@@ -1956,8 +1744,9 @@ class OrgFilterCountCrossFilterTest(TestCase):
 
         self.client.force_login(self.user)
         response = self.client.get(
-            reverse("client-modal"),
-            {"count_mode": "placements", "rol": str(self.skill_a.public_id)},
+            reverse("home"),
+            {"client_modal": "1", "rol": str(self.skill_a.public_id)},
+            headers={"HX-Request": "true"},
         )
         counts = _modal_org_self_counts(response)
 
@@ -1977,7 +1766,7 @@ class OrgFilterCountCrossFilterTest(TestCase):
 
 
 class PlacementSearchTest(TestCase):
-    """Tests for the 'zoek' search parameter in PlacementListView."""
+    """Tests for the 'zoek' search parameter in the Wie zit waar? list."""
 
     def setUp(self):
         self.auth_user = User.objects.create_user(
@@ -2022,9 +1811,7 @@ class PlacementSearchTest(TestCase):
         factory = RequestFactory()
         request = factory.get("/", {"zoek": query})
         request.user = self.auth_user
-        view = PlacementListView()
-        view.request = request
-        return view.get_queryset()
+        return PlacementFilters(request).matching_placements().distinct()
 
     def test_search_by_colleague_name(self):
         p = self._create_placement(colleague_name="Jan de Vries")
@@ -2050,7 +1837,7 @@ class PlacementSearchTest(TestCase):
 
 
 class PlacementLooptAfFilterTest(TestCase):
-    """Tests for the 'loopt af' end-date filter in PlacementListView."""
+    """Tests for the 'loopt af' end-date filter in the Wie zit waar? list."""
 
     def setUp(self):
         self.auth_user = User.objects.create_user(email="test@rijksoverheid.nl")
@@ -2078,11 +1865,9 @@ class PlacementLooptAfFilterTest(TestCase):
         factory = RequestFactory()
         request = factory.get("/", params)
         request.user = self.auth_user
-        view = PlacementListView()
-        view.request = request
-        return set(view.get_queryset().values_list("id", flat=True))
+        return set(PlacementFilters(request).matching_placements().distinct().values_list("id", flat=True))
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_loopt_af_3m(self, mock_timezone):
         mock_now = Mock()
         mock_now.date.return_value = date(2026, 1, 1)
@@ -2097,7 +1882,7 @@ class PlacementLooptAfFilterTest(TestCase):
         assert p_later.id not in ids
         assert p_far.id not in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_loopt_af_6m(self, mock_timezone):
         mock_now = Mock()
         mock_now.date.return_value = date(2026, 1, 1)
@@ -2112,7 +1897,7 @@ class PlacementLooptAfFilterTest(TestCase):
         assert p_later.id in ids
         assert p_far.id not in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_loopt_af_beyond_6m(self, mock_timezone):
         mock_now = Mock()
         mock_now.date.return_value = date(2026, 1, 1)
@@ -2125,7 +1910,7 @@ class PlacementLooptAfFilterTest(TestCase):
         assert p_soon.id not in ids
         assert p_far.id in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_loopt_af_combined_3m_and_beyond(self, mock_timezone):
         """Selecting both 3m and 6m+ returns union: <=91 days OR >182 days."""
         mock_now = Mock()
@@ -2141,7 +1926,7 @@ class PlacementLooptAfFilterTest(TestCase):
         assert p_mid.id not in ids
         assert p_far.id in ids
 
-    @patch("wies.core.views.timezone")
+    @patch("wies.core.views.placements.timezone")
     def test_no_loopt_af_returns_all(self, mock_timezone):
         mock_now = Mock()
         mock_now.date.return_value = date(2026, 1, 1)
@@ -2155,8 +1940,8 @@ class PlacementLooptAfFilterTest(TestCase):
         assert p_far.id in ids
 
 
-class ClientModalCountModeTest(TestCase):
-    """Tests for count_mode parameter in client_modal view."""
+class ClientModalTest(TestCase):
+    """The org tree: the form picker on /client-modal/, the filter sheet on the list views."""
 
     def setUp(self):
         self.client = Client()
@@ -2174,34 +1959,33 @@ class ClientModalCountModeTest(TestCase):
         service = Service.objects.create(assignment=assignment, description="S", skill=skill, source="wies")
         Placement.objects.create(colleague=colleague, service=service, period_source="ASSIGNMENT", source="wies")
 
-    def test_count_mode_none_uses_assignment_org_modal_template(self):
+    def test_form_picker_uses_assignment_org_modal_template(self):
         self.client.force_login(self.auth_user)
-        response = self.client.get(reverse("client-modal"), {"count_mode": "none"})
+        response = self.client.get(reverse("client-modal"))
         assert response.status_code == 200
         # assignment_org_modal.html has this unique element
         assert b'id="assignment-org-modal"' in response.content
 
-    def test_count_mode_none_includes_orgs_without_placements(self):
-        """count_mode=none should not prune orgs with zero placements."""
+    def test_form_picker_includes_orgs_without_placements(self):
+        """The form picker shows the whole tree, unpruned."""
         self.client.force_login(self.auth_user)
-        response = self.client.get(reverse("client-modal"), {"count_mode": "none"})
-        content = response.content.decode()
-        assert "Org B" in content
+        response = self.client.get(reverse("client-modal"))
+        assert "Org B" in response.content.decode()
 
-    def test_placements_count_mode_prunes_empty_orgs(self):
-        """count_mode=placements should prune orgs with zero placements."""
+    def test_list_filter_sheet_prunes_empty_orgs(self):
+        """The filter sheet on a list drops orgs without cards."""
         self.client.force_login(self.auth_user)
-        response = self.client.get(reverse("client-modal"), {"count_mode": "placements"})
+        response = self.client.get(reverse("home"), {"client_modal": "1"}, headers={"HX-Request": "true"})
         content = response.content.decode()
+        assert 'id="client-modal"' in content
+        assert "Org A" in content
         assert "Org B" not in content
 
-    def test_missing_count_mode_is_bad_request(self):
+    def test_list_filter_sheet_needs_htmx(self):
+        """A plain page load with ?client_modal= renders the page, not the sheet."""
         self.client.force_login(self.auth_user)
-        assert self.client.get(reverse("client-modal")).status_code == 400
-
-    def test_unknown_count_mode_is_bad_request(self):
-        self.client.force_login(self.auth_user)
-        assert self.client.get(reverse("client-modal"), {"count_mode": "bogus"}).status_code == 400
+        response = self.client.get(reverse("home"), {"client_modal": "1"})
+        assert 'id="client-modal"' not in response.content.decode()
 
 
 MNRE_BZK = "https://identifier.overheid.nl/tooi/id/ministerie/mnre1034"
@@ -2370,9 +2154,11 @@ class ScopedOrgTypeInFilterTest(TestCase):
         unit.save(update_fields=["main_type"])
 
     def _matched_ids(self, params):
-        view = PlacementListView()
-        view.request = RequestFactory().get("/", params)
-        return set(view.apply_org_filter(OrganizationUnit.objects.all(), "id__in").values_list("id", flat=True))
+        return set(
+            PlacementFilters(RequestFactory().get("/", params))
+            .apply_org_filter(OrganizationUnit.objects.all(), "id__in")
+            .values_list("id", flat=True)
+        )
 
     def test_selecting_ministry_includes_its_linked_units(self):
         matched = self._matched_ids({"org": str(self.bzk.public_id)})
@@ -2461,9 +2247,11 @@ class TopLevelTypeFolderFilterTest(TestCase):
         unit.save(update_fields=["main_type"])
 
     def _matched_ids(self, params):
-        view = PlacementListView()
-        view.request = RequestFactory().get("/", params)
-        return set(view.apply_org_filter(OrganizationUnit.objects.all(), "id__in").values_list("id", flat=True))
+        return set(
+            PlacementFilters(RequestFactory().get("/", params))
+            .apply_org_filter(OrganizationUnit.objects.all(), "id__in")
+            .values_list("id", flat=True)
+        )
 
     def test_ministries_folder_includes_units_nested_under_them(self):
         matched = self._matched_ids({"org_type": "Ministerie"})
@@ -2626,7 +2414,7 @@ class ClientModalPlacementCountVisibilityTest(TestCase):
 
     def _modal_count_for(self, user) -> int:
         self.client.force_login(user)
-        response = self.client.get(reverse("client-modal"), {"count_mode": "placements"})
+        response = self.client.get(reverse("home"), {"client_modal": "1"}, headers={"HX-Request": "true"})
         assert response.status_code == 200
         return _modal_org_self_counts(response).get(str(self.org.public_id), 0)
 
@@ -2834,7 +2622,7 @@ class PanelTeamPrivacyEndToEndTest(TestCase):
     Only the placement panel enforces a per-object visibility rule; the
     assignment (``?opdracht=``) and colleague (``?collega=``) panels are
     reachable by any authenticated user and rely on ``visible_service_rows`` /
-    ``_get_colleague_assignments`` to strip hidden members downstream. These
+    ``get_colleague_assignments`` to strip hidden members downstream. These
     tests drive the real request stack (not just the data builders) to confirm a
     hidden (ended or future) teammate's name never reaches an outsider's panel,
     while an active teammate on the same assignment still does.

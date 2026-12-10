@@ -6,6 +6,46 @@ This files lists the changes during the lifetime of this project.
 
 - tbd: "Wie zit waar?" gets an Organisatie view: colleagues shown in the org chart of their opdrachtgever
 
+## 2026-12-10
+
+- 905: Applicatiebeheerders can add, search, rename, merge and delete assignment roles (opdrachtrollen) on Beheer > Opdrachtrollen
+
+## 2026-12-09
+
+- 897: the times under "Recente taken" on the Database page are Dutch local time instead of UTC
+- 853: (migration)(post-release actions) people without an account request access on the no-access page; Gebruikersbeheerders approve or reject them above the list on Beheer > Gebruikers. Users get an email on the decision.
+- 901: upgrade NLDD design system from 0.28.0 to 0.32.1
+- 894: rework the opdracht CSV import: new Dutch format as preparation for manual OTYS imports
+- 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
+- 894: fix running local tests no longer triggers mattermost messages
+
+## 2026-12-03
+
+- 694: text editor with formatting (Markdown) for the opdracht description, "Wie we zoeken" and "Taken"
+- 694: your profile updates right after a save
+- 694: (accessibility) a screen reader announces the "Opdrachtgever(s)" error with the picker
+- #868: Show the onderdeel on the person cards in "Wie zit waar?", on the rows in Bezetting and in the team list of an opdracht
+- 885: upgrade NLDD design system from 0.27.1 to 0.28.0 (#880)
+- 883: (internal) one `hx_redirect` helper in `views/_common.py` replaces twelve copies of the HX-Redirect response
+- 882: a Gebruikersbeheerder can delete their own account without an error; they are logged out right away
+- 881: opening a beheer or business-management page while logged out now leads to the login instead of the "Geen toegang" page
+- 877: remove staging deployment from pipeline
+
+## 2026-11-23
+
+- 805: Wie zit waar? lists every colleague with an account, also without a current opdracht (card "Nu geen opdracht"); a Business Manager shows up with the number of opdrachten they manage, so new accounts can find themselves (#778). The onboarding says so. The empty state now says "Geen collega's gevonden" / "Geen opdrachten gevonden". A banner on Wie zit waar? (which you can dismiss) says missing opdrachten are still being added; the onboarding no longer says Wies only holds RIG and Digi Gilde opdrachten
+
+## 2026-11-18
+
+- 843: replace custom JavaScript with NLDD's own components; the "Probeer het inloggen opnieuw" button on the login error page works again, and the opdrachtgever picker and filter get a back button when opened from another sheet
+- 842: upgrade NLDD design system from 0.21.1 to 0.25.0
+- 844: (internal) split `wies/core/views.py` into a `wies/core/views/` package with one module per domain; no change in behaviour
+- 851: (internal) clean up dependency directions: code outside `wies/core/views/` no longer imports from it, helpers shared across modules lose their underscore, and most function-local imports move to module level
+- 854: move generic helpers to services/urls.py; improve structure urls.py; add hardening on user provided values
+- 856: team member edit URLs say what they edit (`?bewerken=`/`?toevoegen=` on the panel you came from instead of `?opdracht=…&teamlid=…`); back and save from the role sheet on a colleague panel now return to that panel instead of the opdracht
+- 855: (internal) remove redundant `@login_required` decorators; `LoginRequiredMiddleware` already enforces login on every view
+- 858: (internal) one `resolve_side_panel` helper decides which side panel the URL opens, replacing four copies in the list, profile and bezetting views; `is_side_panel_request` is the single HX-Target check and only accepts `side-panel-content`
+
 ## 2026-11-11
 
 - 817: upgrade NLDD design system from 0.13.2 to 0.21.1
