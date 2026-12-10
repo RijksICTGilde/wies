@@ -66,6 +66,7 @@ from wies.core.views.profile import (
     user_theme,
 )
 from wies.core.views.search import search_suggestions
+from wies.core.views.skills import skill_admin, skill_create, skill_delete, skill_merge, skill_rename
 from wies.core.views.staff import delete_error, error_detail, error_table, role_matrix, staff_dashboard, staff_database
 from wies.core.views.suborganizations import (
     suborganization_admin,
@@ -139,6 +140,11 @@ urlpatterns = [
     path("beheer/onderdelen/<uuid:public_id>/bewerken/", suborganization_edit, name="suborganization-edit"),
     path("beheer/onderdelen/<uuid:public_id>/verwijderen/", suborganization_delete, name="suborganization-delete"),
     path("beheer/rollen/", role_matrix, name="role-matrix"),
+    path("beheer/opdrachtrollen/", skill_admin, name="skill-admin"),
+    path("beheer/opdrachtrollen/toevoegen/", skill_create, name="skill-create"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/", skill_rename, name="skill-rename"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/samenvoegen/", skill_merge, name="skill-merge"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/verwijderen/", skill_delete, name="skill-delete"),
     path("beheer/statistieken/", staff_dashboard, name="staff-dashboard"),
     path("beheer/statistieken/foutmeldingen/", error_table, name="error-table"),
     path("beheer/statistieken/fout/<uuid:public_id>/", error_detail, name="error-detail"),

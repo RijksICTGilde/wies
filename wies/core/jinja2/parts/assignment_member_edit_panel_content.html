@@ -109,7 +109,7 @@
        {% if skill_value != "__new__" %}hidden{% endif %}>
     {% set new_skill_error_ids = wire_field_errors(svc_form.new_skill_name) %}
     <nldd-form-field label="{{ svc_form.new_skill_name.label }}">
-    <nldd-text-field name="{{ svc_form.new_skill_name.html_name }}" accessible-label="{{ svc_form.new_skill_name.label }}" data-new-skill-input value="{{ new_skill_value }}" maxlength="30" {% if svc_form.new_skill_name.errors %}invalid unmet="{{ new_skill_error_ids|join(' ') }}"{% endif %}></nldd-text-field>
+    <nldd-text-field name="{{ svc_form.new_skill_name.html_name }}" accessible-label="{{ svc_form.new_skill_name.label }}" data-new-skill-input value="{{ new_skill_value }}" {% if svc_form.new_skill_name.errors %}invalid unmet="{{ new_skill_error_ids|join(' ') }}"{% endif %}></nldd-text-field>
     {% if svc_form.new_skill_name.errors %}
       <nldd-validation-list>
       {% for error in svc_form.new_skill_name.errors %}

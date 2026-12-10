@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 905: Applicatiebeheerders can add, search, rename, merge and delete assignment roles (opdrachtrollen) on Beheer > Opdrachtrollen
 
 ## 2026-12-09
 

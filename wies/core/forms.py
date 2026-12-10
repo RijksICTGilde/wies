@@ -24,6 +24,7 @@ from .models import (
     ContractPeriod,
     Label,
     LabelCategory,
+    Skill,
     Suborganization,
 )
 from .querysets import annotate_placement_dates
@@ -39,6 +40,8 @@ __all__ = [
     "LabelCategoryForm",
     "LabelForm",
     "ServiceForm",
+    "SkillNameForm",
+    "SkillReplaceForm",
     "SuborganizationForm",
     "UserForm",
 ]
@@ -237,6 +240,54 @@ class LabelForm(NlddFormMixin, forms.ModelForm):
         if clash.exists():
             self.add_error("name", "Naam wordt al gebruikt in deze categorie")
         return cleaned
+
+
+class SkillNameForm(NlddFormMixin, forms.ModelForm):
+    """Adds or renames an opdrachtrol. Renaming onto a name that exists already
+    is a merge, so the error points there."""
+
+    class Meta:
+        model = Skill
+        fields = ["name"]
+        labels = {"name": "Naam"}
+        help_texts = {"name": "Maximaal 30 tekens"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The browser would cut a longer name off silently; the server refuses
+        # it instead, so the user sees why.
+        self.fields["name"].widget.attrs.pop("maxlength", None)
+
+    def clean_name(self):
+        new_name = self.cleaned_data["name"]
+        if Skill.objects.filter(name__iexact=new_name).exclude(pk=self.instance.pk).exists():
+            msg = "Er bestaat al een rol met deze naam."
+            if self.instance.pk:
+                msg += " Gebruik 'Samenvoegen' om ze samen te voegen."
+            raise ValidationError(msg)
+        return new_name
+
+
+class SkillReplaceForm(NlddFormMixin, forms.Form):
+    """Picks the opdrachtrol that takes over every use of ``source``: for
+    merging, and for deleting a role that is in use."""
+
+    target = forms.ModelChoiceField(
+        label="Vervangende rol",
+        queryset=Skill.objects.none(),
+        to_field_name="public_id",
+        empty_label=" ",
+        widget=ComboBoxSelect,
+    )
+
+    def __init__(self, *args, source: Skill, label: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["target"].queryset = Skill.objects.exclude(pk=source.pk)
+        if label:
+            self.fields["target"].label = label
+            # The mixin derived the accessible name from the class label during
+            # super().__init__(); keep it in step with the visible one.
+            self.fields["target"].widget.attrs["accessible-label"] = label
 
 
 class RoleChoiceIterator(forms.models.ModelChoiceIterator):

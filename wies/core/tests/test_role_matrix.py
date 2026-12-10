@@ -401,6 +401,7 @@ class RoleMatrixExtraRowTest(TestCase):
             "Statistieken en database zien": lambda u: (
                 is_staff_member(u) and self._page_opens(u, reverse("staff-dashboard"))
             ),
+            "Opdrachtrollen beheren": lambda u: self._page_opens(u, reverse("skill-admin")),
         }
         # A new row needs a question here, or the stand-in could answer it wrongly unseen.
         assert set(questions) == {row.label for row in role_matrix.EXTRA_ROWS}
