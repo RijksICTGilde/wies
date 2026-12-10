@@ -4,6 +4,8 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
+- tbd
+
 ## 2026-12-10_2
 
 - 911: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name;
