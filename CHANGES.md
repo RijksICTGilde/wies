@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- tbd: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name; a row without project-id is an opdracht of its own. Role and plaatsing-id are now required on every row.
 
 ## 2026-12-10
 

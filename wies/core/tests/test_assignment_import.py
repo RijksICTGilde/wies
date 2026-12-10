@@ -65,25 +65,29 @@ DEFAULT_ROW = {
 
 
 PLACEMENT_ID = "Plaatsing - id"
+PROJECT_ID = "Project - id"
 
 
 def _csv(*rows, delimiter=","):
     """A CSV in the import's format; each row is a dict of overrides on ``DEFAULT_ROW``.
 
     A row without its own plaatsing-id gets ``P<position>``: unique in the file, and
-    the same on a re-upload of a file with the rows in the same places.
+    the same on a re-upload of a file with the rows in the same places. A row without
+    its own project-id gets its opdracht name, so rows naming one opdracht form it.
     """
     out = StringIO()
     writer = csv.DictWriter(out, fieldnames=ASSIGNMENT_CSV_COLUMNS, delimiter=delimiter)
     writer.writeheader()
     for position, row in enumerate(rows, start=1):
-        writer.writerow(DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row)
+        full = DEFAULT_ROW | {PLACEMENT_ID: f"P{position}"} | row
+        full.setdefault(PROJECT_ID, full["Opdracht - naam"])
+        writer.writerow(full)
     return out.getvalue()
 
 
 def _later_row(**overrides):
     """A follow-up row of an opdracht: only the name and the consultant columns."""
-    blank = dict.fromkeys((column for column in ASSIGNMENT_CSV_COLUMNS if column != PLACEMENT_ID), "")
+    blank = dict.fromkeys((column for column in ASSIGNMENT_CSV_COLUMNS if column not in (PLACEMENT_ID, PROJECT_ID)), "")
     return blank | {"Opdracht - naam": DEFAULT_ROW["Opdracht - naam"]} | overrides
 
 
@@ -172,6 +176,15 @@ class FormatTest(ImportTestCase):
         result = self.run_import(content)
 
         assert result["success"] is True, result["errors"]
+
+    def test_missing_project_id_column_is_refused(self):
+        """An older file has no project-id: imported, every plaatsing would become an opdracht of its own."""
+        content = _csv({}).replace(PROJECT_ID, "Iets anders")
+
+        result = self.run_import(content)
+
+        assert result["imported"] is False
+        assert PROJECT_ID in result["errors"][0]
 
     def test_missing_column_names_it(self):
         content = _csv({}).replace("Consultant - Onderdeel", "Iets anders")
@@ -275,7 +288,10 @@ class SyncTest(ImportTestCase):
         }
 
     def test_unchanged_reupload_writes_nothing(self):
-        content = _csv({"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL}, _later_row(**NO_CONSULTANT))
+        content = _csv(
+            {"Opdrachtgever 1 URL": BZK_URL, "Opdrachtgever 2 URL": AZ_URL},
+            _later_row(**{"Consultant - Rol": "Designer"}),
+        )
         self.run_import(content)
         before = self.snapshot()
         events = Event.objects.count()
@@ -641,6 +657,7 @@ class ErrorTest(ImportTestCase):
         bad_follow_up = _later_row(
             **{
                 "Opdracht - naam": "Fout",
+                "Consultant - Rol": "Developer",
                 "Consultant - email": "geen-adres",
                 "Consultant - Voornaam": "X",
                 "Consultant - Achternaam": "Y",
@@ -695,6 +712,12 @@ class ErrorTest(ImportTestCase):
     def test_missing_placement_id(self):
         self.assert_skipped({PLACEMENT_ID: ""}, "plaatsing-id ontbreekt")
 
+    def test_missing_role(self):
+        self.assert_skipped({"Consultant - Rol": ""}, "de rol ontbreekt")
+
+    def test_missing_role_on_a_row_without_consultant(self):
+        self.assert_skipped({"Consultant - Rol": "", **NO_CONSULTANT}, "de rol ontbreekt")
+
     def test_missing_placement_id_on_an_open_request(self):
         self.assert_skipped({PLACEMENT_ID: "", **NO_CONSULTANT}, "plaatsing-id ontbreekt")
 
@@ -745,6 +768,116 @@ class ErrorTest(ImportTestCase):
         self.run_import(_csv({"Opdracht - naam": "Fout"}))
 
         self.assert_skipped({"Opdracht - startdatum": "nooit"}, "startdatum")
+
+
+class ProjectTest(ImportTestCase):
+    """Rows sharing a project-id form one opdracht; a row without one is an opdracht of its own."""
+
+    def test_same_name_without_project_id_is_two_opdrachten(self):
+        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}))
+
+        assert result["success"] is True, result["errors"]
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Wies", "Wies"]
+        assert not Assignment.objects.exclude(source_id="").exists()
+
+    def test_project_rows_with_other_names_form_one_opdracht_only_if_equal(self):
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed", PROJECT_ID: "G"},
+                {"Opdracht - naam": "Wies", PROJECT_ID: "X"},
+                {"Opdracht - naam": "Wiesje", PROJECT_ID: "X"},
+            )
+        )
+
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert result["errors"] == [
+            "Rij 4: een andere 'Opdracht - naam' dan op rij 3; rijen met hetzelfde project-id horen bij één opdracht"
+        ]
+
+    def test_details_may_come_from_a_later_row(self):
+        first = _later_row(**{PROJECT_ID: "X", "Opdracht - naam": "", "Consultant - Rol": "Designer"})
+        result = self.run_import(_csv(first, {PROJECT_ID: "X", "Opdrachtgever 1 URL": BZK_URL}))
+
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert assignment.name == "Wies"
+        assert assignment.extra_info == "Consultantportaal"
+        assert assignment.start_date.isoformat() == "2026-01-01"
+        assert assignment.owner.email == "bea@rijksoverheid.nl"
+        assert assignment.source_id == "X"
+        assert assignment.services.count() == 2
+
+    def test_project_without_a_name(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X", "Opdracht - naam": ""}, {PROJECT_ID: "X", "Opdracht - naam": ""})
+        )
+
+        assert not Assignment.objects.exists()
+        assert result["errors"][0] == "Rij 2: de opdrachtnaam ontbreekt"
+
+    def test_conflicting_dates_or_business_manager(self):
+        for row, label in (
+            ({"Opdracht - startdatum": "02-01-2026"}, "Opdracht - startdatum"),
+            ({"Business manager - email": "bert@rijksoverheid.nl"}, "Business manager"),
+        ):
+            result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"} | row))
+
+            assert result["imported"] is False
+            assert result["errors"][0].startswith(f"Rij 3: een andere '{label}' dan op rij 2"), result["errors"]
+
+    def test_business_manager_email_case_is_no_conflict(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Business manager - email": "Bea@Rijksoverheid.nl"})
+        )
+
+        assert result["success"] is True, result["errors"]
+
+    def test_project_keeps_its_opdracht_when_all_plaatsingen_change(self):
+        self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "1"}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "2"}))
+
+        assert result["assignments_created"] == result["assignments_deleted"] == 0
+        assert Assignment.objects.get() == assignment
+        assert Placement.objects.get().source_id == "2"
+
+    def test_opdracht_from_before_project_ids_keeps_its_identity(self):
+        self.run_import(_csv({PROJECT_ID: ""}))
+        assignment = Assignment.objects.get()
+
+        result = self.run_import(_csv({PROJECT_ID: "X"}))
+
+        assert result["assignments_created"] == 0
+        assignment.refresh_from_db()
+        assert Assignment.objects.get() == assignment
+        assert assignment.source_id == "X"
+
+    def test_single_plaatsing_joins_a_project(self):
+        self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "", "Opdracht - naam": "Los"}))
+        project = Assignment.objects.get(source_id="X")
+
+        result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"}))
+
+        assert result["assignments_deleted"] == 1
+        assert Assignment.objects.get() == project
+        assert project.services.count() == 2
+
+    def test_plaatsing_leaving_a_project_does_not_take_its_opdracht(self):
+        """The leaving row comes first in the file; the project still keeps its own opdracht."""
+        self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "1"}, {PROJECT_ID: "X", PLACEMENT_ID: "2"}))
+        project = Assignment.objects.get()
+
+        self.run_import(
+            _csv(
+                {PROJECT_ID: "", PLACEMENT_ID: "1", "Opdracht - naam": "Los"},
+                {PROJECT_ID: "X", PLACEMENT_ID: "2"},
+            )
+        )
+
+        assert Assignment.objects.get(source_id="X") == project
+        assert Placement.objects.get(source_id="2").service.assignment == project
+        assert Assignment.objects.get(source_id="").name == "Los"
 
 
 def _grant(user, *codenames):

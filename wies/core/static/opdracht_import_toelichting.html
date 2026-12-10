@@ -105,27 +105,31 @@
       </li>
       <li>
         <strong
-          >Rijen met dezelfde opdrachtnaam horen bij dezelfde opdracht.</strong
+          >Rijen met hetzelfde project-id horen bij dezelfde opdracht.</strong
         >
-        De opdrachtgegevens (omschrijving, business manager, opdrachtgevers,
-        datums) hoef je alleen op de eerste rij in te vullen. Op de volgende
-        rijen volstaan de naam van de opdracht en de consultantkolommen (zie
-        <em>Wies</em> in het voorbeeld).
+        Een rij zonder project-id is een opdracht op zichzelf, ook als een
+        andere rij dezelfde opdrachtnaam heeft. Binnen een project hoef je de
+        opdrachtgegevens (naam, omschrijving, business manager, opdrachtgevers,
+        datums) maar op één rij in te vullen; op de andere rijen mogen ze leeg
+        blijven (zie <em>Wies</em> in het voorbeeld). Vul je een gegeven op meer
+        rijen in, dan moet het overal hetzelfde zijn, anders slaat Wies het
+        project over.
       </li>
       <li>
         <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
-        alleen <code>Consultant - Rol</code> in en laat je de naam en het
+        wel <code>Consultant - Rol</code> in en laat je de naam en het
         e-mailadres leeg, dan komt de rol als aanvraag bij de opdracht te staan
         (zie <em>Cloud Migratie</em> in het voorbeeld).
       </li>
       <li>
         <strong>Elke rij heeft een eigen plaatsing-id.</strong> Aan dat id
         herkent Wies de plaatsing bij de volgende upload, ook als de collega, de
-        rol of de opdrachtnaam verandert.
+        rol of de opdracht verandert. Een opdracht herkent Wies aan het
+        project-id, of zonder project-id aan de plaatsing-ids.
       </li>
       <li>
-        Lege velden zijn toegestaan, behalve de opdrachtnaam en, op rijen met
-        een rol of consultant, het plaatsing-id.
+        Lege velden zijn toegestaan, behalve de opdrachtnaam (op ten minste één
+        rij van een project), de rol en het plaatsing-id.
       </li>
     </ul>
     <h2 id="kolommen">Kolommen</h2>
@@ -145,8 +149,8 @@
         <tr>
           <td><code>Opdracht - naam</code></td>
           <td>
-            Naam van de opdracht. Verplicht. Rijen met dezelfde naam worden
-            samengevoegd tot één opdracht.
+            Naam van de opdracht. Verplicht; binnen een project volstaat één
+            rij.
           </td>
         </tr>
         <tr>
@@ -335,18 +339,25 @@
       </thead>
       <tbody>
         <tr>
+          <td><code>Project - id</code></td>
+          <td>
+            Optioneel. Rijen met hetzelfde project-id worden samengevoegd tot
+            één opdracht. Laat het leeg voor een opdracht met één plaatsing of
+            aanvraag. De kolom zelf moet wel in het bestand staan.
+          </td>
+        </tr>
+        <tr>
           <td><code>Plaatsing - id</code></td>
           <td>
             Het id van de plaatsing (of aanvraag) uit OTYS. Verplicht op elke
-            rij met een rol of consultant, en uniek in het bestand. Hergebruik
-            nooit het id van een andere plaatsing: Wies zou die dan
-            overschrijven.
+            rij, en uniek in het bestand. Hergebruik nooit het id van een andere
+            plaatsing: Wies zou die dan overschrijven.
           </td>
         </tr>
         <tr>
           <td><code>Consultant - Rol</code></td>
           <td>
-            De rol op de opdracht, bijvoorbeeld
+            De rol op de opdracht. Verplicht op elke rij. Bijvoorbeeld
             <code>Software Engineer</code> of <code>UX designer</code>. Houd zo
             veel mogelijk de rollen aan die al in Wies staan. Een rol die nog
             niet bestaat, wordt automatisch aangemaakt.
