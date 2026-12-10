@@ -397,11 +397,13 @@ def create_assignments_from_xlsx(creator, file, request=None):
     errors = []
     reasons: dict[int, str] = {}  # row number → what the error column says
     valid_groups = {}
+    skipped_groups = []
     for key, rows in groups.items():
         faulty = [row for row in rows if row.errors]
         if not faulty:
             valid_groups[key] = rows
             continue
+        skipped_groups.append(rows)
         first_faulty = faulty[0].number
         for row in rows:
             errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
@@ -422,7 +424,7 @@ def create_assignments_from_xlsx(creator, file, request=None):
 
     try:
         with transaction.atomic():
-            counts, new_users = _sync_imported_assignments(creator, valid_groups, request)
+            counts, new_users = _sync_imported_assignments(creator, valid_groups, skipped_groups, request)
     except (DataError, IntegrityError, ValidationError, ValueError) as e:
         logger.warning("Opdracht import failed with a data error", exc_info=e)
         return {
@@ -438,8 +440,25 @@ def create_assignments_from_xlsx(creator, file, request=None):
         **counts,
         "new_users": new_users,
         "errors": errors,
+        "warnings": _same_name_warnings(valid_groups),
         **annotated,
     }
+
+
+def _same_name_warnings(groups: dict[_GroupKey, list[_Row]]) -> list[str]:
+    """Rows without a project-id that share a name: no error, as two opdrachten may share one,
+    but a file from before the project-id grouped such rows, so the split may surprise."""
+    by_name: dict[str, list[_Row]] = {}
+    for key, rows in groups.items():
+        if key[0] == "row":
+            by_name.setdefault(rows[0].name.strip().lower(), []).append(rows[0])
+    return [
+        f"Rij {', '.join(str(row.number) for row in rows[:-1])} en {rows[-1].number} hebben dezelfde "
+        f"opdrachtnaam '{rows[0].name}' en geen project-id, dus het zijn losse opdrachten geworden. "
+        "Horen ze bij één opdracht? Geef ze hetzelfde project-id."
+        for rows in by_name.values()
+        if len(rows) > 1
+    ]
 
 
 def _flag_duplicate_placement_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
@@ -471,8 +490,6 @@ def _owner_identity(row: _Row) -> tuple | None:
 _OPDRACHT_DETAILS = (
     (COL_NAME, lambda row: row.name),
     (COL_DESCRIPTION, lambda row: row.description),
-    (COL_START_DATE, lambda row: row.start_date),
-    (COL_END_DATE, lambda row: row.end_date),
     ("Business manager", _owner_identity),
     (COL_CLIENT_1, _primary_client),
 )
@@ -480,6 +497,8 @@ _OPDRACHT_DETAILS = (
 
 def _flag_inconsistent_opdracht_details(groups: dict[_GroupKey, list[_Row]]) -> None:
     """Rows of one project describe one opdracht: a detail may be empty on a row, not different.
+
+    Dates are no such detail: OTYS gives each plaatsing its own (``_period_fields``).
 
     An opdracht needs a name, so a group where no row gives one is an error on its first row.
     """
@@ -504,6 +523,33 @@ def _flag_inconsistent_opdracht_details(groups: dict[_GroupKey, list[_Row]]) -> 
 def _merged(rows: list[_Row], attribute: str):
     """The detail from the first row that fills it in; ``_flag_inconsistent_opdracht_details`` made sure they agree."""
     return next((getattr(row, attribute) for row in rows if getattr(row, attribute)), None)
+
+
+def _opdracht_period(rows: list[_Row]) -> tuple[dt.date | None, dt.date | None]:
+    """From the earliest start to the latest end of the project's rows."""
+    starts = [row.start_date for row in rows if row.start_date]
+    ends = [row.end_date for row in rows if row.end_date]
+    return min(starts, default=None), max(ends, default=None)
+
+
+def _period_fields(row: _Row, opdracht_period: tuple) -> tuple[dict, dict]:
+    """The service's and the placement's period fields for a row.
+
+    A row whose dates differ from the opdracht's gets a period of its own, stored as
+    Team bewerken stores one: on the service and on its placement. An empty date on
+    the row is the opdracht's.
+    """
+    start = row.start_date or opdracht_period[0]
+    end = row.end_date or opdracht_period[1]
+    if (start, end) == opdracht_period:
+        return (
+            {"period_source": Service.ASSIGNMENT, "specific_start_date": None, "specific_end_date": None},
+            {"period_source": Placement.SERVICE, "specific_start_date": None, "specific_end_date": None},
+        )
+    return (
+        {"period_source": Service.SERVICE, "specific_start_date": start, "specific_end_date": end},
+        {"period_source": Placement.PLACEMENT, "specific_start_date": start, "specific_end_date": end},
+    )
 
 
 def _claim_assignments(
@@ -557,9 +603,11 @@ def _organization_rows(rows: list[_Row]) -> list[dict]:
 
 
 def _sync_imported_assignments(
-    creator, groups: dict[_GroupKey, list[_Row]], request
+    creator, groups: dict[_GroupKey, list[_Row]], skipped: list[list[_Row]], request
 ) -> tuple[dict[str, int], list[dict]]:
     """Updates, creates and deletes the imported opdrachten so they match ``groups``.
+
+    An opdracht in ``skipped`` (a faulty one) stays as the previous upload left it.
 
     Updates go through ``save_edit_specs``, like an edit in the UI: a field whose
     value is unchanged is not written and leaves no event. Returns the counts and
@@ -614,16 +662,16 @@ def _sync_imported_assignments(
         return skills[name]
 
     claims = _claim_assignments(groups, services)
-    claimed: set[int] = set()
-    kept_services: set[int] = set()
+    kept_services, claimed = _left_by_skipped(skipped, services)
     for key, rows in groups.items():
         owner = _merged(rows, "owner")
         project_id = rows[0].project_id
+        start_date, end_date = period = _opdracht_period(rows)
         fields = {
             "name": _merged(rows, "name"),
             "extra_info": _merged(rows, "description") or "",
-            "start_date": _merged(rows, "start_date"),
-            "end_date": _merged(rows, "end_date"),
+            "start_date": start_date,
+            "end_date": end_date,
             "owner": colleague_for(owner) if owner else None,
             "organizations": _organization_rows(rows),
         }
@@ -653,17 +701,28 @@ def _sync_imported_assignments(
             skill = skill_for(row.skill)
             colleague = colleague_for(row.colleague) if row.colleague else None
             kind = "placements" if colleague else "open_services"
+            service_period, placement_period = _period_fields(row, period)
             service = services.get(row.placement_id)
             if service is None:
                 service = Service.objects.create(
-                    assignment=assignment, skill=skill, source=IMPORT_SOURCE, source_id=row.placement_id
+                    assignment=assignment,
+                    skill=skill,
+                    source=IMPORT_SOURCE,
+                    source_id=row.placement_id,
+                    **service_period,
                 )
                 if colleague:
                     Placement.objects.create(
-                        colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=row.placement_id
+                        colleague=colleague,
+                        service=service,
+                        source=IMPORT_SOURCE,
+                        source_id=row.placement_id,
+                        **placement_period,
                     )
                 counts[f"{kind}_created"] += 1
-            elif _sync_service(creator, service, assignment, skill, colleague, request):
+            elif _sync_service(
+                creator, service, assignment, skill, colleague, (service_period, placement_period), request
+            ):
                 counts[f"{kind}_updated"] += 1
             kept_services.add(service.id)
 
@@ -686,6 +745,20 @@ def _sync_imported_assignments(
         counts["assignments_deleted"] += 1
 
     return counts, sorted(new_users, key=lambda user: user["name"].lower())
+
+
+def _left_by_skipped(skipped: list[list[_Row]], services: dict[str, Service]) -> tuple[set[int], set[int]]:
+    """The service ids and opdracht ids of skipped opdrachten, found by plaatsing-id or
+    project-id; the sync leaves them, with every service on them, as they were."""
+    assignment_ids = {
+        services[row.placement_id].assignment_id for rows in skipped for row in rows if row.placement_id in services
+    }
+    project_ids = {rows[0].project_id for rows in skipped if rows[0].project_id}
+    assignment_ids.update(
+        Assignment.objects.filter(source=IMPORT_SOURCE, source_id__in=project_ids).values_list("id", flat=True)
+    )
+    service_ids = {service.id for service in services.values() if service.assignment_id in assignment_ids}
+    return service_ids, assignment_ids
 
 
 def _create_imported_assignment(creator, fields: dict, project_id: str, request) -> Assignment:
@@ -714,17 +787,30 @@ def _create_imported_assignment(creator, fields: dict, project_id: str, request)
     return assignment
 
 
-def _sync_service(creator, service: Service, assignment: Assignment, skill, colleague, request) -> bool:
-    """Brings an imported service and its placement in line with its row; True when anything changed."""
+def _sync_service(
+    creator, service: Service, assignment: Assignment, skill, colleague, periods: tuple[dict, dict], request
+) -> bool:
+    """Brings an imported service and its placement in line with its row; True when anything changed.
+
+    ``periods`` holds the service's and the placement's period fields (``_period_fields``).
+    """
+    service_period, placement_period = periods
     changed = False
     if service.assignment_id != assignment.id:
         # Not an Editable: in the UI a service never changes opdracht, in the file a row can.
         service.assignment = assignment
         service.save(update_fields=["assignment"])
         changed = True
-    changed |= save_edit_specs(
-        request, [(ServiceEditables, ServiceEditables.skill, service)], {"skill": skill}, user=creator
-    )
+    service_specs = [
+        (ServiceEditables, spec, service)
+        for spec in (
+            ServiceEditables.skill,
+            ServiceEditables.period_source,
+            ServiceEditables.specific_start_date,
+            ServiceEditables.specific_end_date,
+        )
+    ]
+    changed |= save_edit_specs(request, service_specs, {"skill": skill, **service_period}, user=creator)
     placement = next(iter(service.placements.all()), None)
     if colleague is None:
         if placement is not None:
@@ -732,7 +818,7 @@ def _sync_service(creator, service: Service, assignment: Assignment, skill, coll
             changed = True
     elif placement is None:
         Placement.objects.create(
-            colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=service.source_id
+            colleague=colleague, service=service, source=IMPORT_SOURCE, source_id=service.source_id, **placement_period
         )
         changed = True
     else:
@@ -740,8 +826,11 @@ def _sync_service(creator, service: Service, assignment: Assignment, skill, coll
         with mirror(placement, creator, request) if mirror else nullcontext():
             changed |= save_edit_specs(
                 request,
-                [(PlacementEditables, PlacementEditables.colleague, placement)],
-                {"colleague": colleague},
+                [
+                    (PlacementEditables, PlacementEditables.colleague, placement),
+                    (PlacementEditables, PlacementEditables.period, placement),
+                ],
+                {"colleague": colleague, **placement_period},
                 user=creator,
             )
     return changed

@@ -63,7 +63,7 @@
     {% set errors_found = "Er is 1 fout gevonden" if n_errors == 1 else "Er zijn " ~ n_errors ~ " fouten gevonden" %}
     {% if result and result.imported %}
       {% if result.success %}
-        <nldd-banner variant="success" text="Import geslaagd" data-focus-on-load style="margin: 1rem 0;">
+        <nldd-banner variant="success" text="Import geslaagd" {% if result.warnings %}supporting-text="Controleer de meldingen onder 'Let op'."{% endif %} data-focus-on-load style="margin: 1rem 0;">
       {% else %}
         {# This banner takes the focus, and the alert below is not read out after a page
            load (live_region.js): the skipped rows have to be said here too. #}
@@ -113,6 +113,14 @@
       {% endif %}
       </nldd-rich-text>
       </nldd-banner>
+    {% endif %}
+    {% if result and result.warnings %}
+      <nldd-rich-text>
+      <h2>Let op</h2>
+      <ul>
+        {% for warning in result.warnings %}<li>{{ warning }}</li>{% endfor %}
+      </ul>
+      </nldd-rich-text>
     {% endif %}
     {% if result and result.new_users %}
       <nldd-rich-text>

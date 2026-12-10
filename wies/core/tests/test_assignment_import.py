@@ -825,21 +825,54 @@ class ErrorTest(ImportTestCase):
             assert result["annotated_rows"] == []
         assert Assignment.objects.count() == 1
 
-    def test_faulty_opdracht_is_removed_on_reupload(self):
-        self.run_import(_csv({"Opdracht - naam": "Fout"}))
+    def test_faulty_opdracht_keeps_its_previous_version(self):
+        self.run_import(
+            _csv({"Opdracht - naam": "Goed"}, {"Opdracht - naam": "Fout", "Opdracht - omschrijving": "Oud"})
+        )
 
-        self.assert_skipped({"Opdracht - startdatum": "nooit"}, "startdatum")
+        result = self.run_import(
+            _csv(
+                {"Opdracht - naam": "Goed"},
+                {"Opdracht - naam": "Fout", "Opdracht - omschrijving": "Nieuw", "Opdracht - startdatum": "nooit"},
+            )
+        )
+
+        assert result["imported"] is True
+        assert result["assignments_deleted"] == result["placements_deleted"] == 0
+        kept = Assignment.objects.get(name="Fout")
+        assert kept.extra_info == "Oud"
+        assert kept.services.get().placements.exists()
+
+    def test_faulty_project_keeps_plaatsingen_that_left_the_file(self):
+        self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "1"}))
+
+        result = self.run_import(_csv({PROJECT_ID: "X", PLACEMENT_ID: "2", "Opdracht - startdatum": "nooit"}))
+
+        assert result["imported"] is False
+        assert Service.objects.get().source_id == "1"
+        result = self.run_import(
+            _csv({"Opdracht - naam": "Goed"}, {PROJECT_ID: "X", PLACEMENT_ID: "2", "Opdracht - startdatum": "nooit"})
+        )
+        assert result["imported"] is True
+        assert set(Service.objects.values_list("source_id", flat=True)) == {"1", "P1"}
 
 
 class ProjectTest(ImportTestCase):
     """Rows sharing a project-id form one opdracht; a row without one is an opdracht of its own."""
 
     def test_same_name_without_project_id_is_two_opdrachten(self):
-        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}))
+        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}, {PROJECT_ID: "", "Opdracht - naam": "Ander"}))
 
         assert result["success"] is True, result["errors"]
-        assert list(Assignment.objects.values_list("name", flat=True)) == ["Wies", "Wies"]
+        assert sorted(Assignment.objects.values_list("name", flat=True)) == ["Ander", "Wies", "Wies"]
         assert not Assignment.objects.exclude(source_id="").exists()
+        assert len(result["warnings"]) == 1
+        assert result["warnings"][0].startswith("Rij 2 en 3 hebben dezelfde opdrachtnaam 'Wies' en geen project-id")
+
+    def test_same_name_in_a_project_is_no_warning(self):
+        result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"}))
+
+        assert result["warnings"] == []
 
     def test_project_rows_with_other_names_form_one_opdracht_only_if_equal(self):
         result = self.run_import(
@@ -876,15 +909,45 @@ class ProjectTest(ImportTestCase):
         assert not Assignment.objects.exists()
         assert result["errors"][0] == "Rij 2: de opdrachtnaam ontbreekt"
 
-    def test_conflicting_dates_or_business_manager(self):
-        for row, label in (
-            ({"Opdracht - startdatum": "02-01-2026"}, "Opdracht - startdatum"),
-            ({"Business manager - email": "bert@rijksoverheid.nl"}, "Business manager"),
-        ):
-            result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"} | row))
+    def test_conflicting_business_manager(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Business manager - email": "bert@rijksoverheid.nl"})
+        )
 
-            assert result["imported"] is False
-            assert result["errors"][0].startswith(f"Rij 3: een andere '{label}' dan op rij 2"), result["errors"]
+        assert result["imported"] is False
+        assert result["errors"][0].startswith("Rij 3: een andere 'Business manager' dan op rij 2"), result["errors"]
+
+    def test_dates_per_row_become_the_period_of_their_plaatsing(self):
+        result = self.run_import(
+            _csv(
+                {PROJECT_ID: "X"},
+                {PROJECT_ID: "X", "Opdracht - startdatum": "01-03-2026", "Opdracht - einddatum": "30-06-2027"},
+                {PROJECT_ID: "X", "Opdracht - startdatum": "", "Opdracht - einddatum": "", **NO_CONSULTANT},
+            )
+        )
+
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert (assignment.start_date, assignment.end_date) == (dt.date(2026, 1, 1), dt.date(2027, 6, 30))
+        first, second, open_service = Service.objects.order_by("source_id")
+        assert (first.start_date, first.end_date) == (dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        assert first.period_source == second.period_source == Service.SERVICE
+        assert (second.start_date, second.end_date) == (dt.date(2026, 3, 1), dt.date(2027, 6, 30))
+        assert open_service.period_source == Service.ASSIGNMENT
+        placement = first.placements.get()
+        assert (placement.period_source, placement.start_date) == (Placement.PLACEMENT, dt.date(2026, 1, 1))
+        assert placement.end_date == dt.date(2026, 12, 31)
+
+    def test_a_changed_row_period_updates_the_plaatsing(self):
+        self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"}))
+
+        result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Opdracht - einddatum": "31-03-2027"}))
+
+        assert result["success"] is True, result["errors"]
+        assert Assignment.objects.get().end_date == dt.date(2027, 3, 31)
+        placement = Placement.objects.get(source_id="P1")
+        assert (placement.period_source, placement.end_date) == (Placement.PLACEMENT, dt.date(2026, 12, 31))
+        assert Placement.objects.get(source_id="P2").period_source == Placement.SERVICE
 
     def test_business_manager_email_case_is_no_conflict(self):
         result = self.run_import(
@@ -959,6 +1022,13 @@ class ImportViewTest(ImportTestCase):
         if isinstance(content, str):
             content = _xlsx(content)
         return self.client.post(self.url, {"import_file": SimpleUploadedFile(name, content, content_type=XLSX)})
+
+    def test_same_name_without_project_id_is_pointed_out(self):
+        content = self.upload(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""})).content.decode()
+
+        assert "Import geslaagd" in content
+        assert "Controleer de meldingen onder 'Let op'." in content
+        assert "<h2>Let op</h2>" in content
 
     def test_get_offers_the_three_downloads(self):
         content = self.client.get(self.url).content.decode()
