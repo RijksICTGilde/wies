@@ -1,16 +1,17 @@
-import csv
 import datetime as dt
 import logging
+import zipfile
 from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from wies.core.editables.assignment import AssignmentEditables, sort_organization_rows
 from wies.core.editables.placement import PlacementEditables
@@ -72,7 +73,7 @@ def filter_visible_placements(queryset, today):
     return queryset.filter(started)
 
 
-# The opdracht CSV, by the header the file writes (``opdracht_import_voorbeeld.csv``,
+# The opdracht import file, by the header it writes (``opdracht_import_voorbeeld.xlsx``,
 # ``static/opdracht_import_toelichting.html``). Headers match case-insensitively: the
 # example itself mixes ``Consultant - Rol`` and ``Consultant - email``.
 COL_NAME = "Opdracht - naam"
@@ -94,7 +95,7 @@ COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
 COL_COLLEAGUE_EMAIL = "Consultant - email"
 COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Onderdeel"
 
-ASSIGNMENT_CSV_COLUMNS = (
+ASSIGNMENT_IMPORT_COLUMNS = (
     COL_NAME,
     COL_DESCRIPTION,
     COL_OWNER_FIRST_NAME,
@@ -168,7 +169,7 @@ type _GroupKey = tuple[str, str]
 
 
 class _RowValidator:
-    """Turns one CSV row into a ``_Row``, collecting every problem rather than stopping at the first."""
+    """Turns one sheet row into a ``_Row``, collecting every problem rather than stopping at the first."""
 
     def __init__(self, creator):
         self.creator = creator
@@ -297,27 +298,63 @@ class _RowValidator:
         return organization
 
 
-def _read_assignment_csv(csv_content: str):
-    """``(delimiter, header lookup, rows)`` of the file, or a list of errors when it can't be read at all."""
-    # The header is ours and holds no free text, so it alone says the delimiter. Sniffing
-    # the content guessed wrong on a quoted field with a comma (the error file's "Fout"
-    # column), and differently per Python patch release. A file that is no opdracht CSV
-    # fails on the missing columns below.
-    header = csv_content.split("\n", 1)[0]
-    delimiter = ";" if header.count(";") > header.count(",") else ","
-    reader = csv.DictReader(StringIO(csv_content), delimiter=delimiter)
-    if not reader.fieldnames:
-        return ["Het CSV-bestand is leeg of heeft geen kolomnamen."]
-    present = {(name or "").strip().lower(): name for name in reader.fieldnames}
-    missing = [column for column in ASSIGNMENT_CSV_COLUMNS if column.lower() not in present]
-    if missing:
-        return [f"Het CSV-bestand mist kolommen: {', '.join(missing)}."]
-    headers = {column: present[column.lower()] for column in ASSIGNMENT_CSV_COLUMNS}
-    return delimiter, reader.fieldnames, headers, list(reader)
+# A ceiling on the rows read: a 50 MB xlsx is zipped and can unpack to far more, and
+# the OTYS export holds a few hundred.
+MAX_IMPORT_ROWS = 10_000
 
 
-def create_assignments_from_csv(creator, csv_content: str, request=None):
-    """Brings the imported opdrachten in line with the CSV.
+def _cell_text(value) -> str:
+    """A cell as the text the row validator reads, as if typed in a CSV."""
+    if value is None:
+        return ""
+    if isinstance(value, dt.datetime | dt.date):
+        return value.strftime("%d-%m-%Y")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))  # A plaatsing-id typed as number: 10231, not 10231.0.
+    return str(value)
+
+
+def _read_assignment_xlsx(file):
+    """``(header names, header lookup, rows)`` of the first sheet, or a list of errors when it can't be read."""
+    try:
+        workbook = load_workbook(file, read_only=True, data_only=True)
+    except zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError:
+        return ["Het bestand is geen geldig Excel-bestand (.xlsx)."]
+    try:
+        rows = workbook.worksheets[0].iter_rows(values_only=True)
+        header = next(rows, None) or ()
+        # A column without a header is no column of ours; Excel saves stray formatting as one.
+        columns = [(index, _cell_text(name).strip()) for index, name in enumerate(header)]
+        columns = [(index, name) for index, name in columns if name]
+        if not columns:
+            return ["Het Excel-bestand is leeg of heeft geen kolomnamen."]
+        fieldnames = [name for _, name in columns]
+        present = {name.lower(): name for name in fieldnames}
+        missing = [column for column in ASSIGNMENT_IMPORT_COLUMNS if column.lower() not in present]
+        if missing:
+            return [f"Het Excel-bestand mist kolommen: {', '.join(missing)}."]
+        raw_rows = []
+        # Empty rows keep their place (row numbers in the errors match the sheet), but
+        # only up to the last filled row: Excel may save thousands of formatted empty ones.
+        pending_empty = 0
+        for values in rows:
+            row = {name: _cell_text(values[index]) if index < len(values) else "" for index, name in columns}
+            if not any(value.strip() for value in row.values()):
+                pending_empty += 1
+                continue
+            if len(raw_rows) + pending_empty >= MAX_IMPORT_ROWS:
+                return [f"Het Excel-bestand heeft meer dan {MAX_IMPORT_ROWS} rijen."]
+            raw_rows.extend(dict.fromkeys(fieldnames, "") for _ in range(pending_empty))
+            pending_empty = 0
+            raw_rows.append(row)
+    finally:
+        workbook.close()  # read_only keeps the file open until closed.
+    headers = {column: present[column.lower()] for column in ASSIGNMENT_IMPORT_COLUMNS}
+    return fieldnames, headers, raw_rows
+
+
+def create_assignments_from_xlsx(creator, file, request=None):
+    """Brings the imported opdrachten in line with the first sheet of the Excel file.
 
     Rows sharing a project-id form one opdracht; a row without one is an opdracht
     of its own. Within a project a detail may be left empty, but where rows fill
@@ -330,10 +367,10 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
     opdracht changes nothing (``imported: False``), so an earlier import is never
     wiped. ``new_users`` lists accounts the import created.
     """
-    read = _read_assignment_csv(csv_content)
+    read = _read_assignment_xlsx(file)
     if isinstance(read, list):
         return {"success": False, "imported": False, "errors": read, "annotated_rows": []}
-    delimiter, fieldnames, headers, raw_rows = read
+    fieldnames, headers, raw_rows = read
 
     validator = _RowValidator(creator)
     groups: dict[_GroupKey, list[_Row]] = {}
@@ -379,7 +416,6 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         "annotated_rows": annotated_rows,
         # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
         "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
-        "delimiter": delimiter,
     }
     if not valid_groups:
         return {"success": False, "imported": False, "errors": errors, **annotated}
@@ -388,7 +424,7 @@ def create_assignments_from_csv(creator, csv_content: str, request=None):
         with transaction.atomic():
             counts, new_users = _sync_imported_assignments(creator, valid_groups, request)
     except (DataError, IntegrityError, ValidationError, ValueError) as e:
-        logger.warning("Opdracht-CSV import failed with a data error", exc_info=e)
+        logger.warning("Opdracht import failed with a data error", exc_info=e)
         return {
             "success": False,
             "imported": False,

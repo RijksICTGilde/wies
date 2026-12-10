@@ -63,7 +63,7 @@ from wies.core.services.users import (
     update_user,
 )
 
-from ._common import CSV_TOO_LARGE_MSG, count_label, csv_too_large, hx_redirect, sort_control_context
+from ._common import CSV_TOO_LARGE_MSG, count_label, hx_redirect, sort_control_context, upload_too_large
 from .filters import PublicIdFacetsMixin, filter_modal_response, finalize_filter_groups, is_filter_modal_request
 
 User = get_user_model()
@@ -828,7 +828,7 @@ def user_import_csv(request):
                 {"result": {"success": False, "errors": ["Ongeldig bestandstype. Upload een CSV-bestand."]}},
             )
 
-        if csv_too_large(csv_file):
+        if upload_too_large(csv_file):
             return render(
                 request,
                 "user_import.html",

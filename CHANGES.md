@@ -5,6 +5,7 @@ This files lists the changes during the lifetime of this project.
 ## unreleased
 
 - tbd: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name; a row without project-id is an opdracht of its own. Role and plaatsing-id are now required on every row.
+- tbd: the opdracht import takes an Excel file (.xlsx) instead of a CSV; the error file, the example file and the koppeltabel opdrachtgevers are Excel files too
 
 ## 2026-12-10
 
