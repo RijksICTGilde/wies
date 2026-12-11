@@ -4,7 +4,9 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 914: the opdracht import accepts a different start or end date per row of a project: the row's dates become the period of its plaatsing or aanvraag, and the opdracht runs from the earliest start to the latest end
+- 914: an opdracht skipped for an error in the import file keeps the version of the previous upload instead of being deleted
+- 914: the opdracht import warns about rows without a project-id that share an opdracht name, as they become separate opdrachten
 
 ## 2026-12-10_2
 

@@ -108,12 +108,13 @@
           >Rijen met hetzelfde project-id horen bij dezelfde opdracht.</strong
         >
         Een rij zonder project-id is een opdracht op zichzelf, ook als een
-        andere rij dezelfde opdrachtnaam heeft. Binnen een project hoef je de
-        opdrachtgegevens (naam, omschrijving, business manager, opdrachtgevers,
-        datums) maar op één rij in te vullen; op de andere rijen mogen ze leeg
-        blijven (zie <em>Wies</em> in het voorbeeld). Vul je een gegeven op meer
-        rijen in, dan moet het overal hetzelfde zijn, anders slaat Wies het
-        project over.
+        andere rij dezelfde opdrachtnaam heeft (Wies wijst je daar wel op).
+        Binnen een project hoef je de opdrachtgegevens (naam, omschrijving,
+        business manager, opdrachtgevers) maar op één rij in te vullen; op de
+        andere rijen mogen ze leeg blijven (zie <em>Wies</em> in het voorbeeld).
+        Vul je een gegeven op meer rijen in, dan moet het overal hetzelfde zijn,
+        anders slaat Wies het project over. Datums mogen per rij verschillen:
+        zie hieronder.
       </li>
       <li>
         <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
@@ -168,6 +169,10 @@
           <td>
             Een datum in Excel, of tekst in de notatie
             <strong>DD-MM-JJJJ</strong>, bijvoorbeeld <code>01-02-2026</code>.
+            Elke rij mag eigen datums hebben: dat is dan de periode van die
+            plaatsing of aanvraag. De opdracht loopt van de vroegste startdatum
+            tot de laatste einddatum van zijn rijen. Een lege datum op een rij
+            neemt die van de opdracht over.
           </td>
         </tr>
       </tbody>
@@ -422,9 +427,11 @@
         elke overgeslagen rij waarom. De rijnummers in de meldingen kloppen met
         dat bestand. Verbeter de rijen, haal de kolom <code>Fout</code> weer weg
         (of laat hem staan: Wies negeert hem) en upload het volledige bestand
-        opnieuw; zolang een opdracht een fout bevat, staat hij niet in Wies.
-        Heeft elke opdracht in het bestand een fout, of staan er geen opdrachten
-        in, dan verandert Wies niets: de vorige import blijft dan staan.
+        opnieuw. Zolang een opdracht een fout bevat, blijft hij in Wies zoals de
+        vorige upload hem achterliet; een nieuwe opdracht komt er dan nog niet
+        in. Heeft elke opdracht in het bestand een fout, of staan er geen
+        opdrachten in, dan verandert Wies niets: de vorige import blijft dan
+        staan.
       </li>
     </ul>
     <p>Vragen? Neem contact op met het Wies-team.</p>
