@@ -360,9 +360,10 @@ class TestCounts:
         return next(o["count"] for o in group["options"] if o["value"] == value)
 
     def test_persoon_count_includes_the_tail_in_both_views(self):
-        # Carla, Anna and the viewer.
-        assert self._view_counts() == {"persoon": 3, "opdracht": 1}
-        assert self._view_counts({"weergave": "opdracht"}) == {"persoon": 3, "opdracht": 1}
+        # Carla, Anna and the viewer; the tree only holds Carla, the one placed.
+        expected = {"persoon": 3, "opdracht": 1, "organisatie": 1}
+        assert self._view_counts() == expected
+        assert self._view_counts({"weergave": "opdracht"}) == expected
 
     def test_label_and_merk_counts_include_the_tail(self):
         assert self._option_count({}, "labels", str(self.python.public_id)) == 2

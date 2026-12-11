@@ -1,6 +1,6 @@
 """Tests for the 'Wie zit waar?' view modes, group pagination and cards.
 
-Covers the ?weergave= switch (persoon/opdracht), pagination on groups instead
+Covers the ?weergave= switch (persoon/opdracht/organisatie), pagination on groups instead
 of placements, the card structures built per view, and the per-view sort
 options.
 """
@@ -529,8 +529,8 @@ class TestViewSwitch:
         _place(_make_colleague("Bob Smit"), shared, self.skill)
         _place(_make_colleague("Carla Jansen"), _make_assignment("Eigen opdracht"), self.skill)
 
-        # Persoon also counts the viewer, who has no placement.
-        assert self._counts() == {"persoon": 4, "opdracht": 2}
+        # Persoon also counts the viewer, who has no placement and so no place in the tree.
+        assert self._counts() == {"persoon": 4, "opdracht": 2, "organisatie": 3}
 
     def test_counts_are_the_same_in_both_views(self):
         shared = _make_assignment("Gedeelde opdracht")
@@ -543,7 +543,7 @@ class TestViewSwitch:
         _place(_make_colleague("Anna Bakker"), _make_assignment("Datateam"), self.skill)
         _place(_make_colleague("Bob Smit"), _make_assignment("Iets anders"), self.skill)
 
-        assert self._counts({"zoek": "Datateam"}) == {"persoon": 1, "opdracht": 1}
+        assert self._counts({"zoek": "Datateam"}) == {"persoon": 1, "opdracht": 1, "organisatie": 1}
 
     def test_the_filter_form_carries_the_active_view(self):
         """A filter change must not throw you back to the persoon view (#618)."""
@@ -559,13 +559,13 @@ class TestViewSwitch:
     def test_view_items_load_on_item_change(self):
         """item-change fires for a click and the arrow keys alike."""
         html = self.client.get(reverse("home")).content.decode()
-        assert html.count('hx-trigger="item-change"') == 2
+        assert html.count('hx-trigger="item-change"') == 3
 
     def test_view_requests_replace_each_other(self):
         """Two quick arrow keys: the older response must not win the url."""
         html = self.client.get(reverse("home")).content.decode()
-        # Two segmented items and two overflow menu items.
-        assert html.count('hx-sync="#results:replace"') == 4
+        # Three segmented items and three overflow menu items.
+        assert html.count('hx-sync="#results:replace"') == 6
 
 
 @pytest.mark.django_db

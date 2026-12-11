@@ -51,6 +51,7 @@ from wies.core.services.organizations import (
     get_top_org_options,
     org_counts_from_filtered,
 )
+from wies.core.services.organogram import OrgNode, build_organogram, group_into_sections
 from wies.core.services.placements import (
     filter_visible_placements,
     placement_edit_specs,
@@ -516,8 +517,52 @@ class AssignmentOverview(_Overview):
         return cards
 
 
+class OrganisationOverview(_Overview):
+    """The organisatie weergave: the placed colleagues as a tree of their opdrachtgevers.
+
+    No cards and no pages: the tree is one whole, and a page boundary would cut
+    a ministry in half.
+    """
+
+    GROUP_FIELD = "colleague_id"
+    # The tree has its own order; without options the sort control renders empty.
+    SORT_OPTIONS = []
+    DEFAULT_SORT_LABEL = ""
+    COUNT_NOUNS = ("collega", "collega's")
+    EMPTY_TEXT = "Geen collega's gevonden"
+
+    def queryset(self, *, exclude_filter=None) -> QuerySet:
+        matching = self.filters.matching_placements(exclude_filter=exclude_filter)
+        return Colleague.objects.filter(Exists(matching.filter(colleague=OuterRef("pk"))))
+
+    def tree(self) -> list[OrgNode]:
+        """The organogram of the matching placements, largest organisation first."""
+        if self.filters.labels_match_nothing:
+            return []
+        placements = (
+            self.filters.matching_placements()
+            .select_related("colleague", "service__skill", "service__assignment")
+            .prefetch_related(
+                Prefetch(
+                    "service__assignment__organization_relations",
+                    queryset=AssignmentOrganizationUnit.objects.annotate(
+                        role_order=Case(When(role="PRIMARY", then=0), default=1)
+                    )
+                    .order_by("role_order")
+                    .select_related("organization"),
+                    to_attr="sorted_clients",
+                )
+            )
+        )
+
+        def panel_url(colleague: Colleague) -> str:
+            return build_panel_url(self.request, collega=colleague.public_id)
+
+        return build_organogram(placements, panel_url)
+
+
 class PlacementOverviewView(View):
-    """Wie zit waar?: one card per colleague or per opdracht (``?weergave=``)."""
+    """Wie zit waar?: one card per colleague or per opdracht, or a tree per organisatie (``?weergave=``)."""
 
     template_name = "placements.html"
     paginate_by = 60
@@ -529,8 +574,13 @@ class PlacementOverviewView(View):
     VIEW_OPTIONS = [
         {"value": "persoon", "label": "Persoon", "icon": "person"},
         {"value": "opdracht", "label": "Opdracht", "icon": "business-suitcase"},
+        {"value": "organisatie", "label": "Organisatie", "icon": "tree-structure"},
     ]
-    OVERVIEWS: dict[str, type[_Overview]] = {"persoon": ColleagueOverview, "opdracht": AssignmentOverview}
+    OVERVIEWS: dict[str, type[_Overview]] = {
+        "persoon": ColleagueOverview,
+        "opdracht": AssignmentOverview,
+        "organisatie": OrganisationOverview,
+    }
 
     SORT_LABELS = {
         "name": "Naam (A-Z)",
@@ -726,6 +776,8 @@ class PlacementOverviewView(View):
 
     def _cards_context(self) -> dict:
         """The page of cards and the link to the next one: all that "Meer tonen" renders."""
+        if isinstance(self.overview, OrganisationOverview):
+            return self._organogram_context()
         # get_page clamps a page number that is out of range or no number at all.
         paginator = Paginator(self.overview.page_queryset(), self.paginate_by)
         page = paginator.get_page(self.request.GET.get(self.page_kwarg))
@@ -740,6 +792,21 @@ class PlacementOverviewView(View):
             "active_view": self.active_view,
             "next_page_url": next_page_url,
         }
+
+    def _organogram_context(self) -> dict:
+        tree = self.overview.tree()
+        context = {
+            "result_count": self.overview.listed().count(),
+            "cards": [],
+            "active_view": self.active_view,
+            "next_page_url": None,
+            "org_tree": tree,
+            "org_colleague_count": len(set().union(*(root.colleague_ids for root in tree))),
+        }
+        # More than one organisation: an overview to zoom in from, not every tree at once.
+        if len(tree) > 1:
+            context["org_sections"] = group_into_sections(tree)
+        return context
 
     def _results_context(self) -> dict:
         """The cards plus what a filter change re-renders around them: the weergave
