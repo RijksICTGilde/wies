@@ -625,7 +625,7 @@ class OwnRoleSheetPermissionTest(TestCase):
             service=service,
             period_source="PLACEMENT",
             specific_start_date=date(2026, 1, 1),
-            specific_end_date=date(2026, 12, 1),
+            specific_end_date=date(2099, 12, 1),
             source="wies",
         )
 
