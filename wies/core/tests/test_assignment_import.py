@@ -861,18 +861,11 @@ class ProjectTest(ImportTestCase):
     """Rows sharing a project-id form one opdracht; a row without one is an opdracht of its own."""
 
     def test_same_name_without_project_id_is_two_opdrachten(self):
-        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}, {PROJECT_ID: "", "Opdracht - naam": "Ander"}))
+        result = self.run_import(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""}))
 
         assert result["success"] is True, result["errors"]
-        assert sorted(Assignment.objects.values_list("name", flat=True)) == ["Ander", "Wies", "Wies"]
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Wies", "Wies"]
         assert not Assignment.objects.exclude(source_id="").exists()
-        assert len(result["warnings"]) == 1
-        assert result["warnings"][0].startswith("Rij 2 en 3 hebben dezelfde opdrachtnaam 'Wies' en geen project-id")
-
-    def test_same_name_in_a_project_is_no_warning(self):
-        result = self.run_import(_csv({PROJECT_ID: "X"}, {PROJECT_ID: "X"}))
-
-        assert result["warnings"] == []
 
     def test_project_rows_with_other_names_form_one_opdracht_only_if_equal(self):
         result = self.run_import(
@@ -1022,13 +1015,6 @@ class ImportViewTest(ImportTestCase):
         if isinstance(content, str):
             content = _xlsx(content)
         return self.client.post(self.url, {"import_file": SimpleUploadedFile(name, content, content_type=XLSX)})
-
-    def test_same_name_without_project_id_is_pointed_out(self):
-        content = self.upload(_csv({PROJECT_ID: ""}, {PROJECT_ID: ""})).content.decode()
-
-        assert "Import geslaagd" in content
-        assert "Controleer de meldingen onder 'Let op'." in content
-        assert "<h2>Let op</h2>" in content
 
     def test_get_offers_the_three_downloads(self):
         content = self.client.get(self.url).content.decode()

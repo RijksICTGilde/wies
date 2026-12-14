@@ -440,25 +440,8 @@ def create_assignments_from_xlsx(creator, file, request=None):
         **counts,
         "new_users": new_users,
         "errors": errors,
-        "warnings": _same_name_warnings(valid_groups),
         **annotated,
     }
-
-
-def _same_name_warnings(groups: dict[_GroupKey, list[_Row]]) -> list[str]:
-    """Rows without a project-id that share a name: no error, as two opdrachten may share one,
-    but a file from before the project-id grouped such rows, so the split may surprise."""
-    by_name: dict[str, list[_Row]] = {}
-    for key, rows in groups.items():
-        if key[0] == "row":
-            by_name.setdefault(rows[0].name.strip().lower(), []).append(rows[0])
-    return [
-        f"Rij {', '.join(str(row.number) for row in rows[:-1])} en {rows[-1].number} hebben dezelfde "
-        f"opdrachtnaam '{rows[0].name}' en geen project-id, dus het zijn losse opdrachten geworden. "
-        "Horen ze bij één opdracht? Geef ze hetzelfde project-id."
-        for rows in by_name.values()
-        if len(rows) > 1
-    ]
 
 
 def _flag_duplicate_placement_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
