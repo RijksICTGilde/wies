@@ -72,6 +72,11 @@
       <nldd-rich-text>
       <ul>
         <li>{{ count_line("Opdrachten", result.assignments_created, result.assignments_updated, result.assignments_deleted) }}</li>
+        {% if result.assignments_linked %}
+          <li>
+            <strong>{{ result.assignments_linked }}</strong> {{ "Wies-opdracht" if result.assignments_linked == 1 else "Wies-opdrachten" }} met teamleden uit OTYS
+          </li>
+        {% endif %}
         <li>{{ count_line("Plaatsingen", result.placements_created, result.placements_updated, result.placements_deleted) }}</li>
         <li>{{ count_line("Aanvragen", result.open_services_created, result.open_services_updated, result.open_services_deleted) }}</li>
         {% if result.users_created %}

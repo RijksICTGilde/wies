@@ -19,6 +19,8 @@ SOURCE_CHOICES = {
     "otys_iir": "OTYS",
     "wies": "Wies",
 }
+# The sources Wies keeps itself; an empty one predates the field.
+WIES_SOURCES = ("wies", "")
 
 # Upper bound for hours per week, on a contract and on a role alike.
 MAX_HOURS_PER_WEEK = 40
@@ -254,6 +256,16 @@ class Assignment(models.Model):
         return self.name
 
     @property
+    def is_wies_sourced(self) -> bool:
+        return self.source in WIES_SOURCES
+
+    @property
+    def has_otys_services(self) -> bool:
+        """Whether OTYS keeps team members on this opdracht: all of them on an OTYS
+        opdracht, some on a Wies opdracht the import adds them to."""
+        return self.services.exclude(source__in=WIES_SOURCES).exists()
+
+    @property
     def phase(self):
         today_date = timezone.now().date()
         if None in (self.start_date, self.end_date):
@@ -286,6 +298,10 @@ class Placement(models.Model):
 
     def __str__(self):
         return f"{self.colleague.name} - {self.service.description}"
+
+    @property
+    def is_wies_sourced(self) -> bool:
+        return self.source in WIES_SOURCES
 
     @property
     def start_date(self):
@@ -345,6 +361,10 @@ class Service(models.Model):
 
     def __str__(self):
         return f"{self.description}"
+
+    @property
+    def is_wies_sourced(self) -> bool:
+        return self.source in WIES_SOURCES
 
     @property
     def start_date(self):

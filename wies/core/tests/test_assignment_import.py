@@ -34,6 +34,7 @@ from wies.core.services.placements import (
     ASSIGNMENT_IMPORT_COLUMNS,
     ERROR_COLUMN,
     IMPORT_SOURCE,
+    OPTIONAL_IMPORT_COLUMNS,
     create_assignments_from_xlsx,
 )
 from wies.core.tests.role_helpers import make_business_manager_user
@@ -159,7 +160,7 @@ class ExampleFileTest(ImportTestCase):
 
     def test_example_file_has_exactly_the_import_columns(self):
         header = next(load_workbook(EXAMPLE_XLSX, read_only=True).active.iter_rows(values_only=True))
-        assert header == ASSIGNMENT_IMPORT_COLUMNS
+        assert header == (*ASSIGNMENT_IMPORT_COLUMNS, *OPTIONAL_IMPORT_COLUMNS)
 
 
 class FormatTest(ImportTestCase):

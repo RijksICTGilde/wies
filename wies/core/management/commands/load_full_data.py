@@ -84,6 +84,9 @@ ACTIVE_RATIO = 0.85
 RIJKSOVERHEID_RATIO = 0.90
 
 SOURCE_WEIGHTS = {"otys_iir": 50, "wies": 50}
+# The share of team members on a Wies opdracht that come from OTYS: a mixed opdracht,
+# with some members the OTYS import keeps (read-only in Wies) beside Wies's own.
+MIXED_MEMBER_RATIO = 0.15
 # Role mix for the dummy users, by role key: mostly Consultant, some Business Manager,
 # a few Gebruikersbeheerder. Assignment owners are drawn only from the Business
 # Manager colleagues, as in production.
@@ -617,6 +620,15 @@ def weighted_choice(rng: random.Random, options: dict[str, int]) -> str:
     return rng.choices(list(options.keys()), weights=list(options.values()))[0]
 
 
+def member_source(rng: random.Random, assignment: Assignment) -> str:
+    """A team member's source: its opdracht's, except some members of a Wies opdracht
+    come from OTYS. Always one draw, so the rest of the seeded data stays the same."""
+    draw = rng.random()
+    if assignment.source != "wies":
+        return assignment.source
+    return "otys_iir" if draw < MIXED_MEMBER_RATIO else "wies"
+
+
 def generate_name(rng: random.Random) -> str:
     return f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
 
@@ -1095,7 +1107,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
             skill=skill,
             hours_per_week=weighted_choice(rng, ROLE_HOURS_WEIGHTS),
             period_source="ASSIGNMENT",
-            source=weighted_choice(rng, SOURCE_WEIGHTS),
+            source=member_source(rng, assignment),
             source_id="",
         )
         all_services.append(service)
@@ -1113,7 +1125,7 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
             skill=skill,
             hours_per_week=weighted_choice(rng, ROLE_HOURS_WEIGHTS),
             period_source="ASSIGNMENT",
-            source=weighted_choice(rng, SOURCE_WEIGHTS),
+            source=member_source(rng, assignment),
             source_id="",
         )
         all_services.append(service)
@@ -1158,6 +1170,8 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
                 break
             service = placeable_services[service_idx]
             service_idx += 1
+            # Once drew the placement's source; kept so the rest of the seeded data stays the same.
+            rng.random()
 
             placements.append(
                 Placement.objects.create(
@@ -1166,7 +1180,8 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
                     period_source="SERVICE",
                     specific_start_date=None,
                     specific_end_date=None,
-                    source=weighted_choice(rng, SOURCE_WEIGHTS),
+                    # A placement is kept where its role is.
+                    source=service.source,
                     source_id="",
                 )
             )

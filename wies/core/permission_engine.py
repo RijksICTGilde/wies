@@ -152,11 +152,21 @@ class _Audience:
 
 
 class _WiesSourced(_Condition):
-    label = "alleen voor opdrachten uit Wies"
+    """The object and everything it hangs from are Wies's own. A Wies opdracht can
+    carry team members the OTYS import keeps; those stay read-only here, while the
+    opdracht and its other members are edited in Wies."""
+
+    label = "alleen voor gegevens uit Wies"
 
     def holds(self, obj) -> bool:
         assignment = assignment_of(obj)
-        return assignment is not None and assignment.source in ("wies", "")
+        if assignment is None or not assignment.is_wies_sourced:
+            return False
+        if isinstance(obj, Placement):
+            return obj.is_wies_sourced and obj.service.is_wies_sourced
+        if isinstance(obj, Service):
+            return obj.is_wies_sourced
+        return True
 
 
 WIES_SOURCED = _WiesSourced()
