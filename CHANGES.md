@@ -6,6 +6,11 @@ This files lists the changes during the lifetime of this project.
 
 - tbd
 
+## 2026-12-14
+
+- 914: the opdracht import accepts a different start or end date per row of a project: the row's dates become the period of its plaatsing or aanvraag, and the opdracht runs from the earliest start to the latest end
+- 914: an opdracht skipped for an error in the import file keeps the version of the previous upload instead of being deleted
+
 ## 2026-12-10_2
 
 - 911: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name;
