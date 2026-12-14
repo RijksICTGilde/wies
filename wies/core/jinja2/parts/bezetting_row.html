@@ -43,7 +43,7 @@
         {% if row.colleague.suborganization or row.gilde_labels %}
           <span class="bezetting-person__labels">
             {%- if row.colleague.suborganization -%}
-              <nldd-tag size="sm" color="neutral" text="{{ row.colleague.suborganization.name }}"></nldd-tag>
+              <nldd-tag size="sm" color="{{ onderdeel_tag_colour(row.colleague.suborganization_id) }}" text="{{ row.colleague.suborganization.name }}"></nldd-tag>
             {%- endif -%}
             {%- for name, colour in row.gilde_labels -%}
               <nldd-tag size="sm" color="{{ colour }}" text="{{ name }}"></nldd-tag>

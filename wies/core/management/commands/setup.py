@@ -25,6 +25,6 @@ class Command(BaseCommand):
 
         # setting up suborganizations (onderdelen) if completely empty
         if Suborganization.objects.count() == 0:
-            for suborganization_name in DEFAULT_SUBORGANIZATIONS:
-                Suborganization.objects.create(name=suborganization_name)
+            for suborganization_name, colour in DEFAULT_SUBORGANIZATIONS.items():
+                Suborganization.objects.create(name=suborganization_name, colour=colour)
             logger.info("Successfully setup suborganizations")

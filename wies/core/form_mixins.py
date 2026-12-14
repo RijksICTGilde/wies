@@ -125,6 +125,7 @@ class _BaseFormMixin:
             "OrgPickerWidget": "group-label",
             "CheckboxInput": "accessible-label",
             "ComboBoxSelect": "accessible-label",
+            "SwatchPicker": "accessible-label",
             "MultiselectDropdown": "accessible-label",
             "MarkdownEditorWidget": "accessible-label",
         }.get(field.widget.__class__.__name__)
@@ -182,6 +183,7 @@ class NlddFormMixin(_BaseFormMixin):
         "EmailInput": "forms/widgets/email.html",
         "Select": "forms/widgets/select.html",
         "ComboBoxSelect": "forms/widgets/combo_box.html",
+        "SwatchPicker": "forms/widgets/swatch_picker.html",
         "CheckboxSelectMultiple": "forms/widgets/checkbox_select.html",
         "MultiselectDropdown": "forms/widgets/multiselect.html",
         "RadioSelect": "forms/widgets/radio.html",

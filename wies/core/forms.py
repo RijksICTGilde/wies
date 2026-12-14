@@ -19,6 +19,7 @@ from wies.core.editables.user import UserEditables
 from .form_mixins import NlddFormMixin
 from .models import (
     HOURS_PER_WEEK_CHOICES,
+    SUBORGANIZATION_COLOURS,
     AccessRequest,
     Colleague,
     ContractPeriod,
@@ -29,7 +30,7 @@ from .models import (
 from .querysets import annotate_placement_dates
 from .roles import may_change_email, role_label
 from .services.users import validate_email_domain
-from .widgets import ComboBoxSelect, MultiselectDropdown
+from .widgets import ComboBoxSelect, MultiselectDropdown, SwatchPicker
 
 logger = logging.getLogger(__name__)
 
@@ -72,11 +73,41 @@ class LabelCategoryForm(NlddFormMixin, forms.ModelForm):
 class SuborganizationForm(NlddFormMixin, forms.ModelForm):
     """Form for creating and updating Suborganization instances"""
 
+    NO_COLOUR = "geen"
+
     name = forms.CharField(label="Naam", required=True)
+    colour = forms.ChoiceField(
+        label="Kleur",
+        required=False,
+        widget=SwatchPicker(attrs={"supporting-label": "Kies je geen kleur, dan blijft het onderdeel grijs."}),
+    )
 
     class Meta:
         model = Suborganization
-        fields = ["name"]
+        fields = ["name", "colour"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["colour"].choices = self._colour_choices()
+        self.initial["colour"] = self.instance.colour or self.NO_COLOUR
+
+    def _colour_choices(self) -> list[tuple[str, str]]:
+        """Every colour, named after the onderdeel that has it now, if any."""
+        owners = {}
+        others = Suborganization.objects.exclude(pk=self.instance.pk).exclude(colour="")
+        for name, colour in others.values_list("name", "colour"):
+            owners.setdefault(colour, []).append(name)
+        choices = [(self.NO_COLOUR, "Geen kleur")]
+        for colour in SUBORGANIZATION_COLOURS:
+            label = colour.capitalize()
+            if colour in owners:
+                label += f" (nu bij {', '.join(sorted(owners[colour]))})"
+            choices.append((colour, label))
+        return choices
+
+    def clean_colour(self) -> str:
+        colour = self.cleaned_data["colour"]
+        return "" if colour == self.NO_COLOUR else colour
 
     def clean_name(self):
         new_name = self.cleaned_data["name"]

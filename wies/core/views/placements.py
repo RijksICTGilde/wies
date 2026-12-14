@@ -45,6 +45,7 @@ from wies.core.querysets import (
     annotate_placement_dates,
     label_categories_for_everyone,
 )
+from wies.core.services.avatars import request_suborganization_colours
 from wies.core.services.dates import datum_nl
 from wies.core.services.organizations import (
     get_excluded_org_ids,
@@ -659,12 +660,14 @@ class PlacementOverviewView(View):
 
         suborganization_options = [{"value": "", "label": ""}]
         suborganization_selected_values = []
+        colours = request_suborganization_colours(self.request)
         for suborganization in Suborganization.objects.all():
             suborganization_options.append(
                 {
                     "value": str(suborganization.public_id),
                     "label": suborganization.name,
                     "count": suborg_counts.get(suborganization.id, 0),
+                    "colour": colours.get(suborganization.id),
                 }
             )
             if str(suborganization.public_id) in active_filters.get("onderdeel", set()):

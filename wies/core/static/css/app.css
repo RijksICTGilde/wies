@@ -614,3 +614,10 @@ body
     background-color: Highlight;
   }
 }
+
+.onderdeel-colour {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}

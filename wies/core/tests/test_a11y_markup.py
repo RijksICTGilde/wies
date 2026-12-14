@@ -188,31 +188,32 @@ class RequiredNoteTest(TestCase):
                 assert response.status_code == 200
                 self.assertContains(response, self.NOTE, count=1)
 
-    def test_a_form_with_one_field_says_so_for_that_field(self):
-        response = self.client.get(reverse("suborganization-create"), headers={"hx-request": "true"})
+    @staticmethod
+    def _render_generic_body(form) -> str:
+        return (
+            engines["jinja2"]
+            .get_template("parts/generic_form_body.html")
+            .render(
+                {"content": form, "form_post_url": "/", "modal_element_id": "x", "form_button_label": "Opslaan"},
+                request=RequestFactory().get("/"),
+            )
+        )
 
-        self.assertContains(response, "Dit veld is verplicht.", count=1)
-        self.assertNotContains(response, self.NOTE)
+    def test_a_form_with_one_field_says_so_for_that_field(self):
+        class OneField(NlddFormMixin, forms.Form):
+            name = forms.CharField(label="Naam")
+
+        html = self._render_generic_body(OneField())
+
+        assert html.count("Dit veld is verplicht.") == 1
+        assert self.NOTE not in html
 
     def test_a_generic_form_with_an_optional_field_leaves_it_out(self):
         class WithOptional(NlddFormMixin, forms.Form):
             name = forms.CharField(label="Naam")
             note = forms.CharField(label="Notitie", required=False)
 
-        request = RequestFactory().get("/")
-        html = (
-            engines["jinja2"]
-            .get_template("parts/generic_form_body.html")
-            .render(
-                {
-                    "content": WithOptional(),
-                    "form_post_url": "/",
-                    "modal_element_id": "x",
-                    "form_button_label": "Opslaan",
-                },
-                request=request,
-            )
-        )
+        html = self._render_generic_body(WithOptional())
 
         assert self.NOTE not in html
         assert "optional" in html

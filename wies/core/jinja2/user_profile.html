@@ -40,7 +40,7 @@ empty sidebar #}
       </nldd-title>
       <nldd-spacer size="4" direction="vertical"></nldd-spacer>
       <nldd-container layout="wrap" gap="6">
-      <nldd-tag color="neutral"><span class="wies-tag-text">{{ colleague.suborganization.name }}</span></nldd-tag>
+      <nldd-tag color="{{ onderdeel_tag_colour(colleague.suborganization_id) }}"><span class="wies-tag-text">{{ colleague.suborganization.name }}</span></nldd-tag>
       </nldd-container>
       <nldd-spacer size="16" direction="vertical"></nldd-spacer>
     {% endif %}

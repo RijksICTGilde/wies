@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd: colleague avatars take the colour of their onderdeel, everywhere a colleague is shown (Wie zit waar?, Bezetting, panels, user admin, profile)
+- 909: colleague avatars take the colour of their onderdeel, everywhere a colleague is shown (Wie zit waar?, Bezetting, panels, user admin, profile); a user admin picks the colour per onderdeel, onderdelen without one stay grey
 
 ## 2026-12-09
 

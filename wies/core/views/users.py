@@ -49,6 +49,7 @@ from wies.core.roles import (
     role_label,
 )
 from wies.core.services import access_requests
+from wies.core.services.avatars import request_suborganization_colours
 from wies.core.services.dates import local_day
 from wies.core.services.events import create_event
 from wies.core.services.urls import PAGE_PARAM, current_page_url_on, rebuild_url
@@ -283,12 +284,14 @@ class UserListView(PublicIdFacetsMixin, PermissionRequiredMixin, View):
 
         suborganization_options = [{"value": "", "label": ""}]
         suborganization_selected_values = []
+        colours = request_suborganization_colours(self.request)
         for suborganization in Suborganization.objects.all():
             suborganization_options.append(
                 {
                     "value": str(suborganization.public_id),
                     "label": suborganization.name,
                     "count": suborg_counts.get(suborganization.id, 0),
+                    "colour": colours.get(suborganization.id),
                 }
             )
             if str(suborganization.public_id) in active_filters.get("onderdeel", set()):

@@ -23,7 +23,12 @@ from wies.core.form_mixins import DATE_FORMAT_HINT, KNOWN_SUFFIX, end_date_known
 from wies.core.inline_edit.jinja import inline_edit, inline_edit_form
 from wies.core.roles import role_label
 from wies.core.services import access_requests
-from wies.core.services.avatars import avatar_colour
+from wies.core.services.avatars import (
+    avatar_colour,
+    colour_css,
+    onderdeel_tag_colour,
+    request_suborganization_colours,
+)
 from wies.core.services.dates import NL_TIMEZONE, datum_nl
 from wies.core.services.markdown import is_long_text, render_markdown
 from wies.core.services.organizations import get_org_breadcrumb, get_org_levels_action
@@ -190,6 +195,9 @@ def environment(**options):
             "pending_access_request_count": pending_access_request_count,
             "role_label": role_label,
             "avatar_colour": avatar_colour,
+            "onderdeel_tag_colour": onderdeel_tag_colour,
+            "onderdeel_colour_css": colour_css,
+            "request_suborganization_colours": request_suborganization_colours,
             "DEBUG": settings.DEBUG,
             "APP_VERSION": get_app_version(),
             "inline_edit": inline_edit,
