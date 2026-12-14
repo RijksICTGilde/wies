@@ -5,6 +5,21 @@ This files lists the changes during the lifetime of this project.
 ## unreleased
 
 - 909: colleague avatars take the colour of their onderdeel, everywhere a colleague is shown (Wie zit waar?, Bezetting, panels, user admin, profile); a user admin picks the colour per onderdeel, onderdelen without one stay grey
+- 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
+
+## 2026-12-14
+
+- 914: the opdracht import accepts a different start or end date per row of a project: the row's dates become the period of its plaatsing or aanvraag, and the opdracht runs from the earliest start to the latest end
+- 914: an opdracht skipped for an error in the import file keeps the version of the previous upload instead of being deleted
+
+## 2026-12-10_2
+
+- 911: the opdracht CSV import groups rows into one opdracht by a new "Project - id" column instead of by opdracht name;
+- 911: the opdracht import takes an Excel file (.xlsx) instead of a CSV; the error file, the example file and the koppeltabel opdrachtgevers are Excel files too
+
+## 2026-12-10
+
+- 905: Applicatiebeheerders can add, search, rename, merge and delete assignment roles (opdrachtrollen) on Beheer > Opdrachtrollen
 
 ## 2026-12-09
 

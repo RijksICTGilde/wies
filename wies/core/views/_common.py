@@ -107,17 +107,18 @@ def page_url_behind_panel(request) -> str:
 
 
 # Safety ceiling so a single upload can't exhaust a worker's memory
-MAX_CSV_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
-_CSV_MAX_MB = MAX_CSV_UPLOAD_BYTES // (1024 * 1024)
+_UPLOAD_MAX_MB = MAX_UPLOAD_BYTES // (1024 * 1024)
 
 
-CSV_TOO_LARGE_MSG = f"Bestand te groot. Upload een CSV-bestand van maximaal {_CSV_MAX_MB} MB."
+CSV_TOO_LARGE_MSG = f"Bestand te groot. Upload een CSV-bestand van maximaal {_UPLOAD_MAX_MB} MB."
+XLSX_TOO_LARGE_MSG = f"Bestand te groot. Upload een Excel-bestand van maximaal {_UPLOAD_MAX_MB} MB."
 
 
-def csv_too_large(csv_file) -> bool:
-    return bool(csv_file.size) and csv_file.size > MAX_CSV_UPLOAD_BYTES
+def upload_too_large(uploaded_file) -> bool:
+    return bool(uploaded_file.size) and uploaded_file.size > MAX_UPLOAD_BYTES
 
 
 def hx_redirect(url: str) -> HttpResponse:

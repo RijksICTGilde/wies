@@ -30,7 +30,7 @@ from wies.core.views.assignments import (
     assignment_create_sheet,
     assignment_delete,
     assignment_edit_view,
-    assignment_import_csv,
+    assignment_import,
     assignment_import_errors,
     assignment_member_delete_view,
     assignment_member_edit_view,
@@ -66,6 +66,7 @@ from wies.core.views.profile import (
     user_theme,
 )
 from wies.core.views.search import search_suggestions
+from wies.core.views.skills import skill_admin, skill_create, skill_delete, skill_merge, skill_rename
 from wies.core.views.staff import delete_error, error_detail, error_table, role_matrix, staff_dashboard, staff_database
 from wies.core.views.suborganizations import (
     suborganization_admin,
@@ -106,8 +107,8 @@ urlpatterns = [
     path("aanvragen/", AanvraagListView.as_view(), name="assignment-list"),
     path("opdrachten/", RedirectView.as_view(pattern_name="assignment-list", query_string=True)),
     path("opdrachten/invoeren/", assignment_create_sheet, name="assignment-create-sheet"),
-    path("opdrachten/importeren/", assignment_import_csv, name="assignment-import-csv"),
-    path("opdrachten/importeren/fouten.csv", assignment_import_errors, name="assignment-import-errors"),
+    path("opdrachten/importeren/", assignment_import, name="assignment-import"),
+    path("opdrachten/importeren/fouten.xlsx", assignment_import_errors, name="assignment-import-errors"),
     path("opdrachten/<uuid:public_id>/events/", assignment_events_partial, name="assignment-events-partial"),
     path("opdrachten/<uuid:public_id>/verwijderen/", assignment_delete, name="assignment-delete"),
     path(
@@ -139,6 +140,11 @@ urlpatterns = [
     path("beheer/onderdelen/<uuid:public_id>/bewerken/", suborganization_edit, name="suborganization-edit"),
     path("beheer/onderdelen/<uuid:public_id>/verwijderen/", suborganization_delete, name="suborganization-delete"),
     path("beheer/rollen/", role_matrix, name="role-matrix"),
+    path("beheer/opdrachtrollen/", skill_admin, name="skill-admin"),
+    path("beheer/opdrachtrollen/toevoegen/", skill_create, name="skill-create"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/", skill_rename, name="skill-rename"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/samenvoegen/", skill_merge, name="skill-merge"),
+    path("beheer/opdrachtrollen/<uuid:public_id>/verwijderen/", skill_delete, name="skill-delete"),
     path("beheer/statistieken/", staff_dashboard, name="staff-dashboard"),
     path("beheer/statistieken/foutmeldingen/", error_table, name="error-table"),
     path("beheer/statistieken/fout/<uuid:public_id>/", error_detail, name="error-detail"),

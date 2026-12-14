@@ -1,0 +1,29 @@
+{# One page of opdrachtrollen. "Meer tonen" replaces itself with the next page. #}
+{% for skill in skills %}
+  <nldd-list-item>
+  <nldd-text-cell>
+  <p>{{ skill.name }}</p>
+  <p slot="supporting-text">{{ skill.usage_text }}{% if skill.is_locked %} · Beheerd in OTYS{% endif %}</p>
+  </nldd-text-cell>
+  {# A role on an OTYS opdracht is OTYS's to change; the views refuse it too. #}
+  {% if not skill.is_locked %}
+    <nldd-spacer-cell size="8"></nldd-spacer-cell>
+    <nldd-cell>
+    <nldd-icon-button size="sm" icon="more" tooltip-timing="never" text="Acties voor {{ skill.name }}">
+    <nldd-menu slot="popup" placement="bottom-end">
+    <nldd-menu-item text="Wijzigen" icon="edit" hx-get="{{ url('skill-rename', kwargs={'public_id': skill.public_id}) }}" hx-target="#skillFormModal" hx-swap="innerHTML"></nldd-menu-item>
+    <nldd-menu-item text="Samenvoegen met…" icon="git-merge" hx-get="{{ url('skill-merge', kwargs={'public_id': skill.public_id}) }}" hx-target="#skillFormModal" hx-swap="innerHTML"></nldd-menu-item>
+    <nldd-menu-divider></nldd-menu-divider>
+    <nldd-menu-item text="Verwijderen" icon="delete" destructive hx-get="{{ url('skill-delete', kwargs={'public_id': skill.public_id}) }}" hx-target="#skillFormModal" hx-swap="innerHTML"></nldd-menu-item>
+    </nldd-menu>
+    </nldd-icon-button>
+    </nldd-cell>
+  {% endif %}
+  </nldd-list-item>
+{% endfor %}
+{% if next_page_url %}
+  {# Click instead of auto-load: see placement_cards.html. #}
+  <div class="wies-load-more">
+    <nldd-button appearance="secondary" type="button" text="Meer tonen" hx-get="{{ next_page_url }}" hx-target="closest .wies-load-more" hx-swap="outerHTML"></nldd-button>
+  </div>
+{% endif %}

@@ -233,6 +233,7 @@ EXTRA_ROWS = [
         lambda u: _in_user_screen(u, allowed=any(may_grant(u, role) for role in ROLE_LABELS)),
     ),
     Row("Applicatie", "Statistieken en database zien", lambda u: show_staff_pages(SimpleNamespace(user=u))),
+    Row("Applicatie", "Opdrachtrollen beheren", lambda u: show_staff_pages(SimpleNamespace(user=u))),
 ]
 
 

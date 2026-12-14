@@ -4,10 +4,18 @@ on:
   push:
     branches:
       - main
+  # dependabot-automerge.yml starts this after a merge with GITHUB_TOKEN, whose
+  # push to main does not trigger the push event above.
+  workflow_dispatch:
 
 env:
   IMAGE_NAME: ghcr.io/rijksictgilde/wies
   MOVING_TAG: main
+
+# A newer push makes the running deploy pointless: the newest main wins.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # Deny by default; each job grants itself the minimum it needs.
 permissions: {}
@@ -15,6 +23,8 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A manual run from another branch must not deploy that branch.
+    if: github.ref == 'refs/heads/main'
 
     permissions:
       contents: read
@@ -82,7 +92,7 @@ jobs:
     steps:
       - name: Deploy to ZAD
         id: deploy
-        uses: RijksICTGilde/zad-actions/deploy@4217ceaa5c347f3c6d16142b5ad8ab94110c4cdb # v4.4.0
+        uses: RijksICTGilde/zad-actions/deploy@0b604742a137d43f6fe8fceb06bdffeb0a1665db # v4.4.1
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies

@@ -44,7 +44,11 @@ def sitemap_sections(request) -> list[SitemapSection]:
             ("Rollen", "role-matrix"),
         ]
     if show_staff_pages(request):
-        admin += [("Statistieken", "staff-dashboard"), ("Database", "staff-database")]
+        admin += [
+            ("Statistieken", "staff-dashboard"),
+            ("Opdrachtrollen", "skill-admin"),
+            ("Database", "staff-database"),
+        ]
 
     about = [
         ("Handleiding", "handleiding"),

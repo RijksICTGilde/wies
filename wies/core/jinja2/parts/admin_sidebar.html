@@ -24,7 +24,7 @@
 <nldd-list type="navigation" accessible-label="Beheer">
 {# Two authorities that do not nest: the Gebruikersbeheerder keeps users,
    labels, onderdelen and reads the roles; the Applicatiebeheerder keeps the
-   maintenance pages. #}
+   opdrachtrollen and the maintenance pages. #}
 {% if show_user_admin_pages(request) %}
   {{ nav_item(url('admin-users'), 'users', 'Gebruikers', '/beheer/gebruikers/' in request.path, pending_access_request_count(request)) }}
   {{ nav_item(url('label-admin'), 'labels', 'Labels', '/beheer/labels/' in request.path) }}
@@ -33,6 +33,7 @@
 {% endif %}
 {% if show_staff_pages(request) %}
   {{ nav_item(url('staff-dashboard'), 'chart-x-y-axis-line', 'Statistieken', '/statistieken/' in request.path) }}
+  {{ nav_item(url('skill-admin'), 'business-suitcase', 'Opdrachtrollen', '/beheer/opdrachtrollen/' in request.path) }}
   {{ nav_item(url('staff-database'), 'database', 'Database', '/database/' in request.path) }}
 {% endif %}
 </nldd-list>

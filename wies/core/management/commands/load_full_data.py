@@ -669,7 +669,7 @@ def historic_dates(rng: random.Random, ref: date) -> tuple[date, date]:
 # A small, fixed hierarchy so the base profile works without the network sync.
 #
 # system_id is the SysteemId on organisaties.overheid.nl, so a URL from the
-# import's koppeltabel (and every URL in opdracht_import_voorbeeld.csv) finds the
+# import's koppeltabel (and every URL in opdracht_import_voorbeeld.xlsx) finds the
 # base organization. No source_url: that would mark them external and read-only.
 TOOI_MINISTERIE = "https://identifier.overheid.nl/tooi/id/ministerie/"
 TOOI_OORG = "https://identifier.overheid.nl/tooi/id/oorg/"

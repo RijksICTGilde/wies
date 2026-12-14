@@ -29,6 +29,7 @@
     {% endif %}
     {% if show_staff_pages(request) %}
       <nldd-menu-item text="Statistieken" icon="chart-x-y-axis-line" href="{{ url('staff-dashboard') }}"></nldd-menu-item>
+      <nldd-menu-item text="Opdrachtrollen" icon="business-suitcase" href="{{ url('skill-admin') }}"></nldd-menu-item>
       <nldd-menu-item text="Database" icon="database" href="{{ url('staff-database') }}"></nldd-menu-item>
     {% endif %}
     </nldd-menu>

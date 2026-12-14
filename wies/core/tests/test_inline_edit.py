@@ -1342,6 +1342,23 @@ class AssignmentServicesAuditTest(TestCase):
         self.vacant_service.refresh_from_db()
         assert self.vacant_service.skill_id == new_skill.id
 
+    def test_new_skill_name_too_long_is_refused(self):
+        """The field no longer carries maxlength, so the server has to refuse
+        a name the browser used to cut off silently."""
+        before = Skill.objects.count()
+        resp = self._post_member(
+            {
+                "service_public_id": str(self.vacant_service.public_id),
+                "skill": "__new__",
+                "new_skill_name": "Senior Product Owner Data en AI Platform",
+                "description": "Vacant",
+                "is_filled": "aanvraag",
+                "has_custom_period": "on",
+            }
+        )
+        assert resp.status_code != 204
+        assert Skill.objects.count() == before
+
     def test_new_skill_name_matching_existing_reuses_it(self):
         """__new__ with a name that already exists must reuse the existing
         Skill (get_or_create by unique name), not create a duplicate."""
