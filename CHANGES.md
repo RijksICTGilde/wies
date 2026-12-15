@@ -6,6 +6,8 @@ This files lists the changes during the lifetime of this project.
 
 - XXX: a Wies opdracht can carry team members from OTYS: the opdracht import adds rows with an "Opdracht - Wies-id" to that opdracht without touching its details, and those members are read-only in Wies ("Beheerd in OTYS") while the opdracht and its other members stay editable
 - XXX: the notes "Wordt beheerd in OTYS" and "Beheerd in OTYS" on a team or aanvraag only show to whoever would otherwise edit it (the Business Manager), and on a consultant's own row
+- 915: upgrade NLDD design system from 0.32.1 to 0.33.0
+- 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
 - 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
 
 ## 2026-12-14
