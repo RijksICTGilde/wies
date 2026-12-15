@@ -192,6 +192,10 @@ class _RowValidator:
         row.wies_id = value(COL_WIES_ID)
         if row.wies_id:
             row.wies_assignment = self._wies_assignment(row, row.wies_id)
+            if row.wies_assignment is not None:
+                # One spelling per opdracht: uuid.UUID also reads it without hyphens,
+                # in capitals or in braces, and rows group and compare on this text.
+                row.wies_id = str(row.wies_assignment.public_id)
         else:
             # A Wies opdracht keeps its own details, so its rows' opdracht columns are not read.
             self._opdracht_details(row, value)
@@ -423,7 +427,7 @@ def create_assignments_from_xlsx(creator, file, request=None):
             continue  # Spreadsheets save trailing empty rows; they mean nothing.
         row = validator.row(number, raw, value)
         if row.wies_id:
-            key = ("wies", row.wies_id.lower())
+            key = ("wies", row.wies_id)
         elif row.project_id:
             key = ("project", row.project_id)
         else:
@@ -513,7 +517,7 @@ def _flag_inconsistent_wies_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
             if row.project_id:
                 rows_by_project.setdefault(row.project_id, []).append(row)
     for rows in rows_by_project.values():
-        if len({row.wies_id.lower() for row in rows}) > 1:
+        if len({row.wies_id for row in rows}) > 1:
             for row in rows:
                 row.errors.append(
                     f"rijen met hetzelfde project-id horen bij één opdracht en hebben dezelfde '{COL_WIES_ID}'"

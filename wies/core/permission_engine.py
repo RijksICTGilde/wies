@@ -306,15 +306,20 @@ def has_permission_regardless_of_source(
     user,
     field: Editable | EditableGroup | EditableCollection | None = None,
 ) -> bool:
-    """Like ``has_permission``, but leaves the object's conditions (``WIES_SOURCED``)
-    out: whether ``user`` would be allowed if the data were Wies's own.
+    """Like ``has_permission``, but sets ``WIES_SOURCED`` aside: whether ``user``
+    would be allowed if the data were Wies's own. Any other condition still applies.
 
     For explaining a missing pencil ("Wordt beheerd in OTYS") only to someone who
     would otherwise have had it; never as a gate for a change.
     """
     for fn in _rules_for(verbs, obj, user, field):
         # A test may swap a rule for a plain callable; that one has no conditions to skip.
-        allowed = any(grant.holds(user, obj, fn.verb) for grant in fn.grants) if isinstance(fn, Rule) else fn(user, obj)
+        if not isinstance(fn, Rule):
+            allowed = fn(user, obj)
+        else:
+            allowed = all(condition.holds(obj) for condition in fn.requires if condition is not WIES_SOURCED) and any(
+                grant.holds(user, obj, fn.verb) for grant in fn.grants
+            )
         if allowed:
             return True
     return False

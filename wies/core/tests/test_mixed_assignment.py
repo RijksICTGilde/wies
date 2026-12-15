@@ -5,6 +5,7 @@ stay Wies's to edit. The OTYS members are read-only in Wies."""
 import csv
 import datetime as dt
 from io import StringIO
+from unittest.mock import patch
 
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -13,7 +14,17 @@ from django.utils import timezone
 from wies.core.editables.assignment import AssignmentEditables
 from wies.core.editables.service import ServiceEditables
 from wies.core.models import Assignment, Colleague, Placement, Service, Skill
-from wies.core.permission_engine import Verb, has_permission, has_permission_regardless_of_source
+from wies.core.permission_engine import (
+    WIES_SOURCED,
+    Grant,
+    Role,
+    Rule,
+    Verb,
+    _Condition,
+    has_permission,
+    has_permission_regardless_of_source,
+)
+from wies.core.roles import ROLE_BUSINESS_MANAGER
 from wies.core.services.placements import (
     ASSIGNMENT_IMPORT_COLUMNS,
     COL_WIES_ID,
@@ -112,6 +123,18 @@ class MixedImportTest(ImportTestCase):
 
         assert Assignment.objects.filter(pk=self.assignment.pk).exists()
         assert list(self.assignment.services.all()) == [self.wies_service]
+
+    def test_one_wies_id_spelled_two_ways_is_one_opdracht(self):
+        result = self.run_import(
+            _csv(
+                _wies_row(self.assignment, **{PROJECT_ID: "PRJ-1"}),
+                _wies_row(self.assignment, **{PROJECT_ID: "PRJ-1", COL_WIES_ID: self.assignment.public_id.hex.upper()}),
+            )
+        )
+
+        assert result["errors"] == []
+        assert result["assignments_linked"] == 1
+        assert self.assignment.services.filter(source=IMPORT_SOURCE).count() == 2
 
     def test_unknown_wies_id_is_an_error(self):
         result = self.run_import(_csv({"Opdracht - naam": "Goed"}, {COL_WIES_ID: "geen-uuid"}))
@@ -307,6 +330,26 @@ class SourceNotesTest(_MixedTeamCase):
         assert has_permission_regardless_of_source(Verb.UPDATE, self.otys_service, self.bm)
         assert not has_permission(Verb.UPDATE, self.otys_service, self.bm)
         assert not has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.reader, services)
+
+    def test_only_the_source_condition_is_set_aside(self):
+        class _Never(_Condition):
+            label = "nooit"
+
+            def holds(self, obj) -> bool:
+                return False
+
+        services = AssignmentEditables.services
+        key = (Verb.UPDATE, Assignment, services.name)
+        rule = Rule(
+            verb=Verb.UPDATE,
+            model=Assignment,
+            field_name=services.name,
+            label="test",
+            grants=(Grant(Role(ROLE_BUSINESS_MANAGER)),),
+            requires=(WIES_SOURCED, _Never()),
+        )
+        with patch.dict("wies.core.permission_engine._RULES", {key: rule}):
+            assert not has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.bm, services)
 
     def test_business_manager_sees_the_notes(self):
         mixed = self._panel(self.bm, opdracht=self.assignment.public_id)
