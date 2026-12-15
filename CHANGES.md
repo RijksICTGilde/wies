@@ -5,6 +5,7 @@ This files lists the changes during the lifetime of this project.
 ## unreleased
 
 - 909: colleague avatars take the colour of their onderdeel, everywhere a colleague is shown (Wie zit waar?, Bezetting, panels, user admin, profile); a user admin picks the colour per onderdeel, onderdelen without one stay grey
+- 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
 - 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
 
 ## 2026-12-14

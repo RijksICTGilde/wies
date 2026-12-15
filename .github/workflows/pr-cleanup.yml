@@ -1,11 +1,14 @@
 name: PR Cleanup
 
+# pull_request_target, not pull_request: GitHub sends no pull_request event for
+# a PR with a merge conflict, so closing a stale branch would leave its deployment
+# behind. pr-scheduled-cleanup.yml catches what this still misses, such as a ZAD
+# outage during the close.
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 
 env:
-  IMAGE_TAG: pr-${{ github.event.pull_request.number }}
   DEPLOYMENT_NAME: pr-${{ github.event.pull_request.number }}
 
 # Deny by default; the job grants itself the minimum it needs.
@@ -14,15 +17,14 @@ permissions: {}
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    # pull_request_target runs the workflow from main with secrets and a write
+    # token. Safe here because no step checks out or runs PR code; never add one.
+    # Fork PRs get no preview, so there is nothing to clean up for them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
-    # This is `pull_request` (not `pull_request_target`), so for a fork PR the
-    # GITHUB_TOKEN is read-only and these write scopes are inert — cleanup of a
-    # fork PR's resources silently no-ops. Do NOT switch to pull_request_target
-    # to "fix" that: it would hand this write token plus secrets to fork code.
     permissions:
       actions: write
       contents: read
-      deployments: write
       packages: write
       pull-requests: write
 
@@ -83,41 +85,20 @@ jobs:
           done
           echo "::warning::Preview runs still cancelling after 150s; proceeding with cleanup"
 
-      - name: Cleanup ZAD deployment and moving image tag
-        continue-on-error: true
-        uses: RijksICTGilde/zad-actions/cleanup@0b604742a137d43f6fe8fceb06bdffeb0a1665db # v4.4.1
+      # Without a tag the action deletes every build of the PR (pr-<n> and
+      # pr-<n>-*). fail-on-error makes whatever stays behind visible; the daily
+      # pr-scheduled-cleanup.yml retries the deployment.
+      - name: Cleanup ZAD deployment and images
+        uses: RijksICTGilde/zad-actions/cleanup@d651ea0387224a478335935822136e4f8d7d4dda # v4.5.1
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
           deployment-name: ${{ env.DEPLOYMENT_NAME }}
-          delete-github-env: true
-          delete-github-deployments: true
           delete-container: true
           containers: |
             [
-              {"org": "rijksictgilde", "name": "wies", "tag": "${{ env.IMAGE_TAG }}"},
-              {"org": "rijksictgilde", "name": "wies-worker", "tag": "${{ env.IMAGE_TAG }}"}
+              {"org": "rijksictgilde", "name": "wies"},
+              {"org": "rijksictgilde", "name": "wies-worker"}
             ]
           delete-pr-comment: true
-
-      # Multi-arch note: deletes by tag only; arch-specific untagged manifests
-      # would be left for the weekly snok sweep to catch.
-      - name: Delete remaining PR-tagged image versions
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ORG: rijksictgilde
-          PR_NUM: ${{ github.event.pull_request.number }}
-        run: |
-          set -uo pipefail
-          for PKG in wies wies-worker; do
-            echo "=== Scanning ${PKG} for tags matching pr-${PR_NUM}-* ==="
-            gh api --paginate "/orgs/${ORG}/packages/container/${PKG}/versions" \
-              --jq ".[] | select(.metadata.container.tags | map(startswith(\"pr-${PR_NUM}-\")) | any) | .id" \
-              | while read -r VERSION_ID; do
-                  [ -z "${VERSION_ID}" ] && continue
-                  echo "Deleting version ${VERSION_ID} from ${PKG}"
-                  gh api -X DELETE "/orgs/${ORG}/packages/container/${PKG}/versions/${VERSION_ID}" \
-                    || echo "::warning::Failed to delete version ${VERSION_ID} from ${PKG}"
-                done
-          done
+          fail-on-error: true
