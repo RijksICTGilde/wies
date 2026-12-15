@@ -166,9 +166,7 @@ class ServicePanelTest(TestCase):
 
         assert "Aanvraag wijzigen" not in body
 
-    def test_an_otys_aanvraag_says_why_it_cannot_be_changed(self):
-        """Even a business manager gets no pencil on an OTYS opdracht; the
-        panel says where it is managed instead."""
+    def test_a_business_manager_can_change_an_otys_aanvraag(self):
         bdm = make_business_manager_user(email="bdm@rijksoverheid.nl")
         self.assignment.owner = bdm.colleague
         self.assignment.source = "otys_iir"
@@ -177,11 +175,7 @@ class ServicePanelTest(TestCase):
 
         body = self._panel()
 
-        assert "Aanvraag wijzigen" not in body
-        assert "Wordt beheerd in OTYS. Wijzigen kan alleen daar." in body
-
-    def test_a_wies_aanvraag_has_no_managed_elsewhere_line(self):
-        assert "Wordt beheerd in" not in self._panel()
+        assert "Aanvraag wijzigen" in body
 
     def test_the_edit_toolbar_has_an_accessible_name(self):
         bdm = make_business_manager_user(email="bdm@rijksoverheid.nl")

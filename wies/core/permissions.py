@@ -44,7 +44,6 @@ rule(
     UPDATE,
     Assignment,
     label="Opdracht wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -54,7 +53,6 @@ rule(
     UPDATE,
     Service,
     label="Teamlid wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -64,7 +62,6 @@ rule(
     UPDATE,
     Placement,
     label="Plaatsing wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -93,6 +90,7 @@ rule(
 
 # --- Whole-object DELETE rules ----------------------------------------------
 
+# The next upload brings a deleted OTYS opdracht back, so only Wies's own are deleted here.
 rule(
     DELETE,
     Assignment,
@@ -110,7 +108,6 @@ rule(
     UPDATE,
     AssignmentEditables.name,
     label="Naam van een opdracht wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
@@ -121,7 +118,6 @@ rule(
     UPDATE,
     AssignmentEditables.extra_info,
     label="Opdrachtomschrijving wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
@@ -132,7 +128,6 @@ rule(
     UPDATE,
     ServiceEditables.description,
     label="Taken wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED_ON_SERVICE),

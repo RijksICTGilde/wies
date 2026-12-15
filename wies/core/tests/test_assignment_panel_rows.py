@@ -427,12 +427,10 @@ class OwnRolePencilTest(TestCase):
 
         assert "Mijn taken wijzigen" in self._own_panel()
 
-    def test_an_external_opdracht_offers_no_pencil(self):
-        self._place_on("otys")
-        body = self._own_panel()
+    def test_a_consultant_keeps_the_pencil_on_an_external_opdracht(self):
+        self._place_on("otys_iir")
 
-        assert "Mijn taken wijzigen" not in body
-        assert "Mijn rol wijzigen" not in body
+        assert "Mijn taken wijzigen" in self._own_panel()
 
 
 class CvPreviewStylesheetTest(SimpleTestCase):

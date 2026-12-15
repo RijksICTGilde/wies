@@ -119,8 +119,8 @@ ASSIGNMENT_IMPORT_COLUMNS = (
 # The column the error download adds to each row it gives back.
 ERROR_COLUMN = "Fout"
 
-# What the import writes: the OTYS source makes the opdrachten read-only in Wies
-# (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
+# What the import writes: the OTYS source lets the next upload find the opdrachten
+# and keeps them from being deleted in Wies (``WIES_SOURCED``); the plaatsing-id sits in
 # ``source_id`` of the service and its placement, the project-id in that of the
 # opdracht. The OTYS API sync (``sync_all_otys_iir_records``) is not scheduled, so
 # nothing else writes it; were it to run, its vacancy ids would share the
@@ -667,6 +667,10 @@ def _sync_imported_assignments(
                 # Not a field anyone sees or edits, so no event: only the next upload reads it.
                 assignment.source_id = project_id
                 assignment.save(update_fields=["source_id"])
+            # An empty cell keeps what Wies holds, so an edit made in Wies outlives the upload.
+            fields["start_date"] = start_date = start_date or assignment.start_date
+            fields["end_date"] = end_date = end_date or assignment.end_date
+            period = (start_date, end_date)
             specs = [
                 (AssignmentEditables, spec, assignment)
                 for spec in (
@@ -676,6 +680,7 @@ def _sync_imported_assignments(
                     AssignmentEditables.owner,
                     AssignmentEditables.organizations,
                 )
+                if spec is AssignmentEditables.period or fields[spec.name]
             ]
             counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
         claimed.add(assignment.id)

@@ -38,12 +38,6 @@
     </nldd-toolbar-item>
     </nldd-toolbar>
     <nldd-spacer size="12" direction="vertical"></nldd-spacer>
-  {% elif panel_data.external_source %}
-    {# Without this there is no telling why the pencil is missing. #}
-    <nldd-rich-text>
-    <p>Wordt beheerd in {{ panel_data.external_source }}. Wijzigen kan alleen daar.</p>
-    </nldd-rich-text>
-    <nldd-spacer size="12" direction="vertical"></nldd-spacer>
   {% endif %}
   <nldd-list appearance="box-tinted" accessible-label="Aanvraaggegevens">
   {# The opdracht this role is on: the way back up, as a row like the rest. #}

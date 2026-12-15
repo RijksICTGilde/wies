@@ -81,7 +81,6 @@ def build_assignment_panel_data(assignment, request):
         "user_can_edit": bool(assignment_edit_specs(assignment, request.user)),
         "user_can_delete": has_permission(Verb.DELETE, assignment, request.user),
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
-        "show_updates_tab": assignment.source != "otys_iir",
         "organization_count": assignment.organization_relations.count(),
         # Read-only display context: per-field inline edit was replaced by the
         # edit child sheet, so the panel shows values directly.
@@ -519,7 +518,6 @@ def build_aanvraag_panel_data(service, request):
         "assignment_url": build_panel_url(request, opdracht=assignment.public_id),
         "period_text": request_period_text(service) or "Geen periode opgegeven",
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
-        "external_source": external_source(assignment),
         # The sheet sits on this panel, so saving or going back lands here again.
         "edit_url": build_panel_url(request, aanvraag=service.public_id, bewerken=1),
     }
