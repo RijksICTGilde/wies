@@ -2,7 +2,7 @@ name: PR Scheduled Cleanup
 
 # Safety net for PR Cleanup: removes every pr-* ZAD deployment whose PR is no
 # longer open, plus its images. Catches what the close event misses, such as a
-# ZAD API outage during the close or a PR merged with GITHUB_TOKEN.
+# ZAD API outage during the close.
 on:
   schedule:
     - cron: "0 4 * * *"

@@ -3,7 +3,7 @@ name: PR Cleanup
 # pull_request_target, not pull_request: GitHub sends no pull_request event for
 # a PR with a merge conflict, so closing a stale branch would leave its deployment
 # behind. pr-scheduled-cleanup.yml catches what this still misses, such as a ZAD
-# outage or a merge by the Dependabot auto-merge (GITHUB_TOKEN starts no workflows).
+# outage during the close.
 on:
   pull_request_target:
     types: [closed]
