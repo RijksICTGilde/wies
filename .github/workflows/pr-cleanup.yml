@@ -7,7 +7,6 @@ on:
     types: [closed]
 
 env:
-  IMAGE_TAG: pr-${{ github.event.pull_request.number }}
   DEPLOYMENT_NAME: pr-${{ github.event.pull_request.number }}
 
 # Deny by default; the job grants itself the minimum it needs.
@@ -84,9 +83,11 @@ jobs:
           done
           echo "::warning::Preview runs still cancelling after 150s; proceeding with cleanup"
 
-      - name: Cleanup ZAD deployment and moving image tag
-        continue-on-error: true
-        uses: RijksICTGilde/zad-actions/cleanup@fca76d85e8b8ba6033f5f1c3a680e99b5ace6a83 # v4.5.0
+      # Without a tag the action deletes every build of the PR (pr-<n> and
+      # pr-<n>-*). fail-on-error makes whatever stays behind visible; the daily
+      # pr-scheduled-cleanup.yml retries the deployment.
+      - name: Cleanup ZAD deployment and images
+        uses: RijksICTGilde/zad-actions/cleanup@d651ea0387224a478335935822136e4f8d7d4dda # v4.5.1
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: wies
@@ -94,29 +95,8 @@ jobs:
           delete-container: true
           containers: |
             [
-              {"org": "rijksictgilde", "name": "wies", "tag": "${{ env.IMAGE_TAG }}"},
-              {"org": "rijksictgilde", "name": "wies-worker", "tag": "${{ env.IMAGE_TAG }}"}
+              {"org": "rijksictgilde", "name": "wies"},
+              {"org": "rijksictgilde", "name": "wies-worker"}
             ]
           delete-pr-comment: true
-
-      # Multi-arch note: deletes by tag only; arch-specific untagged manifests
-      # would be left for the weekly snok sweep to catch.
-      - name: Delete remaining PR-tagged image versions
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ORG: rijksictgilde
-          PR_NUM: ${{ github.event.pull_request.number }}
-        run: |
-          set -uo pipefail
-          for PKG in wies wies-worker; do
-            echo "=== Scanning ${PKG} for tags matching pr-${PR_NUM}-* ==="
-            gh api --paginate "/orgs/${ORG}/packages/container/${PKG}/versions" \
-              --jq ".[] | select(.metadata.container.tags | map(startswith(\"pr-${PR_NUM}-\")) | any) | .id" \
-              | while read -r VERSION_ID; do
-                  [ -z "${VERSION_ID}" ] && continue
-                  echo "Deleting version ${VERSION_ID} from ${PKG}"
-                  gh api -X DELETE "/orgs/${ORG}/packages/container/${PKG}/versions/${VERSION_ID}" \
-                    || echo "::warning::Failed to delete version ${VERSION_ID} from ${PKG}"
-                done
-          done
+          fail-on-error: true

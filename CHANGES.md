@@ -4,6 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
+- 892: (internal) a daily job removes any PR preview deployment and its images whose PR is no longer open, as a safety net for the cleanup on close; both remove every build of the PR and fail visibly when something stays behind; previews no longer create a GitHub environment
 - 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
 
 ## 2026-12-14
@@ -28,8 +29,6 @@ This files lists the changes during the lifetime of this project.
 - 894: rework the opdracht CSV import: new Dutch format as preparation for manual OTYS imports
 - 894: the "Bekijk opdrachten" menu on an opdrachtgever in the opdracht panel navigates again
 - 894: fix running local tests no longer triggers mattermost messages
-- 892: (internal) PR preview deployments are also removed when a PR with a merge conflict is closed, and a daily job removes any preview deployment and image whose PR is no longer open; previews no longer create a GitHub environment
-- 892: (internal) a daily job removes any PR preview deployment and image whose PR is no longer open, as a safety net for the cleanup on close; previews no longer create a GitHub environment
 
 ## 2026-12-03
 
