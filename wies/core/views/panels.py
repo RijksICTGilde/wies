@@ -27,7 +27,7 @@ from wies.core.models import (
     Placement,
     Service,
 )
-from wies.core.permission_engine import Verb, has_permission
+from wies.core.permission_engine import Verb, has_permission, has_permission_regardless_of_source
 from wies.core.querysets import (
     annotate_placement_dates,
     label_categories_for_everyone,
@@ -83,6 +83,11 @@ def build_assignment_panel_data(assignment, request):
         "user_can_edit": bool(assignment_edit_specs(assignment, request.user)),
         "user_can_delete": has_permission(Verb.DELETE, assignment, request.user),
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
+        # "Beheerd in OTYS" explains a missing pencil: said only to whoever would
+        # otherwise have had one.
+        "show_source_notes": has_permission_regardless_of_source(
+            Verb.UPDATE, assignment, request.user, AssignmentEditables.services
+        ),
         "show_updates_tab": assignment.source != "otys_iir",
         "organization_count": assignment.organization_relations.count(),
         # Read-only display context: per-field inline edit was replaced by the
@@ -529,6 +534,10 @@ def build_aanvraag_panel_data(service, request):
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services)
         and service.is_wies_sourced,
         "external_source": external_source(assignment) or external_source(service),
+        # Said only to whoever would otherwise have had the pencil.
+        "show_source_notes": has_permission_regardless_of_source(
+            Verb.UPDATE, assignment, request.user, AssignmentEditables.services
+        ),
         # The sheet sits on this panel, so saving or going back lands here again.
         "edit_url": build_panel_url(request, aanvraag=service.public_id, bewerken=1),
     }

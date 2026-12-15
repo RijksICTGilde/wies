@@ -13,11 +13,14 @@ inside that, so there the name is a quiet link and the menu also holds "Bekijk
 profiel" with the actions.
 
 A row OTYS keeps (`external_source`, only on a Wies opdracht) is read-only even
-for a team editor: it says where it is managed, and the import updates it. #}
+for a team editor, and the import updates it. It says where it is managed to
+whoever would otherwise edit it (`show_source_notes`) and on the viewer's own row. #}
 {% if value %}
   <nldd-list appearance="box-tinted">
   {% for row in value %}
     {% set row_can_edit = user_can_edit and not row.external_source %}
+    {# Explains the missing menu, so only to a would-be editor, or on the viewer's own row. #}
+    {% set row_source_note = row.external_source and (show_source_notes or row.is_viewer) %}
     {% if row.colleague %}
       {% set pl = row.placement %}
       {% set svc = row.service %}
@@ -45,7 +48,7 @@ for a team editor: it says where it is managed, and the import updates it. #}
           <span class="wies-text-secondary">· {{ row.colleague.suborganization.name }}</span>
         {% endif %}
       </p>
-      {% if row.skill_name or pl.start_date or pl.end_date or row.shown_hours or row.external_source %}
+      {% if row.skill_name or pl.start_date or pl.end_date or row.shown_hours or row_source_note %}
         <p slot="supporting-text">
           <span class="wies-team-row-meta">
             {# The period leads the second line, so it starts at the same place on
@@ -63,7 +66,7 @@ for a team editor: it says where it is managed, and the import updates it. #}
              label (see visibility_rules.LABELS). #}
             {% if row.period_label %}<nldd-tag size="sm" text="{{ row.period_label }}"></nldd-tag>{% endif %}
             {% if row.privacy_warning_text %}{{ privacy_chip(row.privacy_warning_text, size="sm") }}{% endif %}
-            {% if row.external_source %}
+            {% if row_source_note %}
               <nldd-tag size="sm" text="Beheerd in {{ row.external_source }}"></nldd-tag>
             {% endif %}
           </span>
@@ -109,14 +112,14 @@ for a team editor: it says where it is managed, and the import updates it. #}
           Aanvraag: {{ row.skill_name }}
         {% endif %}
       </p>
-      {% if row.period_text or row.shown_hours or row.external_source %}
+      {% if row.period_text or row.shown_hours or row_source_note %}
         <p slot="supporting-text">
           <span class="wies-team-row-meta">
             {% if row.period_text %}
               <span class="wies-team-row-meta__item"><nldd-icon icon="calendar-event" size="16" aria-hidden="true"></nldd-icon>{{ row.period_text }}</span>
             {% endif %}
             {% if row.shown_hours %}<span class="wies-team-row-meta__item"><nldd-icon icon="clock" size="16" aria-hidden="true"></nldd-icon>{{ row.shown_hours }} uur</span>{% endif %}
-            {% if row.external_source %}
+            {% if row_source_note %}
               <nldd-tag size="sm" text="Beheerd in {{ row.external_source }}"></nldd-tag>
             {% endif %}
           </span>

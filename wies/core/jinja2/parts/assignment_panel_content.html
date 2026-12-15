@@ -163,7 +163,9 @@
     <nldd-title size="display-4">
     <h2>Team</h2>
     </nldd-title>
-    {% if panel_data.team_external_source %}
+    {# Only for whoever would otherwise edit the team: to anyone else it explains nothing. #}
+    {% if not panel_data.show_source_notes %}
+    {% elif panel_data.team_external_source %}
       <nldd-spacer size="4" direction="vertical"></nldd-spacer>
       <nldd-rich-text>
       <p>Wordt beheerd in {{ panel_data.team_external_source }}.</p>
@@ -194,6 +196,7 @@
     <nldd-spacer size="12" direction="vertical"></nldd-spacer>
     {% set value = panel_data.team_rows %}
     {% set user_can_edit = panel_data.user_can_edit_team %}
+    {% set show_source_notes = panel_data.show_source_notes %}
     {% include "forms/displays/assignment_services.html" %}
     {% if panel_data.user_can_edit_team %}
       {# side_panel.js fills in name, supporting text and action URL from the

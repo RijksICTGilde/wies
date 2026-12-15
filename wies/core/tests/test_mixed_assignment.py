@@ -10,9 +10,10 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from wies.core.editables.assignment import AssignmentEditables
 from wies.core.editables.service import ServiceEditables
 from wies.core.models import Assignment, Colleague, Placement, Service, Skill
-from wies.core.permission_engine import Verb, has_permission
+from wies.core.permission_engine import Verb, has_permission, has_permission_regardless_of_source
 from wies.core.services.placements import (
     ASSIGNMENT_IMPORT_COLUMNS,
     COL_WIES_ID,
@@ -175,7 +176,9 @@ class MixedImportTest(ImportTestCase):
         assert not Placement.objects.filter(service__source=IMPORT_SOURCE).exists()
 
 
-class MixedPermissionTest(TestCase):
+class _MixedTeamCase(TestCase):
+    """A Wies opdracht with a Wies and an OTYS member; consultant Carl is placed on both."""
+
     HX = {"HX-Request": "true", "HX-Target": "side-panel-content"}
 
     def setUp(self):
@@ -201,6 +204,8 @@ class MixedPermissionTest(TestCase):
         )
         self.wies_placement = Placement.objects.create(colleague=consultant, service=self.wies_service, source="wies")
 
+
+class MixedPermissionTest(_MixedTeamCase):
     def test_business_manager_edits_the_opdracht_and_its_wies_members_only(self):
         assert has_permission(Verb.UPDATE, self.assignment, self.bm)
         assert has_permission(Verb.DELETE, self.assignment, self.bm)
@@ -277,3 +282,54 @@ class MixedPermissionTest(TestCase):
         body = self.client.get(reverse("assignment-delete", args=[self.assignment.public_id]))
 
         self.assertContains(body, "teamleden uit OTYS verdwijnen ook")
+
+
+class SourceNotesTest(_MixedTeamCase):
+    """ "Beheerd in OTYS" explains a missing pencil, so it is said only to whoever would
+    otherwise have had one, and on a consultant's own row."""
+
+    def setUp(self):
+        super().setUp()
+        self.reader = User.objects.create_user(email="lezer@rijksoverheid.nl", onboarding_completed_at=timezone.now())
+        Colleague.objects.create(name="Lezer", email="lezer@rijksoverheid.nl", source="wies", user=self.reader)
+        self.otys_assignment = Assignment.objects.create(name="Uit OTYS", source=IMPORT_SOURCE)
+        self.otys_request = Service.objects.create(
+            assignment=self.otys_assignment, skill=self.skill, source=IMPORT_SOURCE
+        )
+
+    def _panel(self, user, **params):
+        self.client.force_login(user)
+        return self.client.get(reverse("home"), params, headers=self.HX).content.decode()
+
+    def test_the_rule_regardless_of_source(self):
+        services = AssignmentEditables.services
+        assert has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.bm, services)
+        assert has_permission_regardless_of_source(Verb.UPDATE, self.otys_service, self.bm)
+        assert not has_permission(Verb.UPDATE, self.otys_service, self.bm)
+        assert not has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.reader, services)
+
+    def test_business_manager_sees_the_notes(self):
+        mixed = self._panel(self.bm, opdracht=self.assignment.public_id)
+        otys = self._panel(self.bm, opdracht=self.otys_assignment.public_id)
+        request = self._panel(self.bm, aanvraag=self.otys_request.public_id)
+
+        assert "Deels beheerd in OTYS" in mixed
+        assert 'text="Beheerd in OTYS"' in mixed
+        assert "Wordt beheerd in OTYS" in otys
+        assert "Wordt beheerd in OTYS. Wijzigen kan alleen daar." in request
+
+    def test_someone_without_the_right_sees_no_notes(self):
+        mixed = self._panel(self.reader, opdracht=self.assignment.public_id)
+        otys = self._panel(self.reader, opdracht=self.otys_assignment.public_id)
+        request = self._panel(self.reader, aanvraag=self.otys_request.public_id)
+
+        for body in (mixed, otys, request):
+            assert "beheerd in OTYS" not in body.lower()
+        # The source itself is a detail of the opdracht, not an explanation.
+        assert "Externe bron" in otys
+
+    def test_a_consultant_sees_the_note_on_their_own_row_only(self):
+        body = self._panel(self.consultant_user, opdracht=self.assignment.public_id)
+
+        assert "Deels beheerd in OTYS" not in body
+        assert body.count('text="Beheerd in OTYS"') == 1

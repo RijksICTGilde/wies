@@ -297,12 +297,38 @@ def has_permission(
     - Returns False for anonymous users.
     - Lookup order: ``(verb, model, field.name)`` → ``(verb, model, None)``.
     """
+    return any(fn(user, obj) for fn in _rules_for(verbs, obj, user, field))
+
+
+def has_permission_regardless_of_source(
+    verbs: Verb | list[Verb] | tuple[Verb, ...],
+    obj,
+    user,
+    field: Editable | EditableGroup | EditableCollection | None = None,
+) -> bool:
+    """Like ``has_permission``, but leaves the object's conditions (``WIES_SOURCED``)
+    out: whether ``user`` would be allowed if the data were Wies's own.
+
+    For explaining a missing pencil ("Wordt beheerd in OTYS") only to someone who
+    would otherwise have had it; never as a gate for a change.
+    """
+    for fn in _rules_for(verbs, obj, user, field):
+        # A test may swap a rule for a plain callable; that one has no conditions to skip.
+        allowed = any(grant.holds(user, obj, fn.verb) for grant in fn.grants) if isinstance(fn, Rule) else fn(user, obj)
+        if allowed:
+            return True
+    return False
+
+
+def _rules_for(verbs, obj, user, field) -> list:
+    """The rules ``has_permission`` consults: per verb ``(verb, model, field.name)``,
+    else ``(verb, model, None)``. None at all for an anonymous user."""
     if not getattr(user, "is_authenticated", False):
-        return False
+        return []
 
     if field is not None:
         if field.model is None:
-            return False
+            return []
         model = field.model
         fname = field.name
     else:
@@ -310,11 +336,8 @@ def has_permission(
         fname = None
 
     verb_iter = verbs if isinstance(verbs, (list, tuple)) else (verbs,)
-    for verb in verb_iter:
-        fn = _RULES.get((verb, model, fname)) or _RULES.get((verb, model, None))
-        if fn and fn(user, obj):
-            return True
-    return False
+    rules = (_RULES.get((verb, model, fname)) or _RULES.get((verb, model, None)) for verb in verb_iter)
+    return [fn for fn in rules if fn]
 
 
 def registered_rules() -> dict[tuple[Verb, type, str | None], Rule]:
