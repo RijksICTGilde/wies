@@ -2498,7 +2498,7 @@ class PrivacyNoteSurfacesTest(TestCase):
         self.assignment.source = "otys_iir"
         self.assignment.save(update_fields=["source"])
         body = self._panel()
-        assert "Komt uit OTYS." in body
+        assert "Komt uit OTYS." not in body, "the upload note belongs on the edit sheet"
         assert 'text="Afgelopen"' in body
         assert f'<nldd-tooltip text="{PRIVACY_BM}" timing="instant">' in body
 

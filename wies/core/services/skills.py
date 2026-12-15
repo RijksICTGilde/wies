@@ -24,8 +24,7 @@ if TYPE_CHECKING:
 
 
 def _otys_services() -> QuerySet[Service]:
-    """Services on an opdracht another system keeps (OTYS). Same line as
-    ``WIES_SOURCED`` in permission_engine."""
+    """Services on an opdracht from another system (OTYS), whose roles the next upload sets."""
     return Service.objects.exclude(assignment__source__in=["wies", ""])
 
 

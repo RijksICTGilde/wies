@@ -119,8 +119,8 @@ ASSIGNMENT_IMPORT_COLUMNS = (
 # The column the error download adds to each row it gives back.
 ERROR_COLUMN = "Fout"
 
-# What the import writes: the OTYS source lets the next upload find the opdrachten
-# and keeps them from being deleted in Wies (``WIES_SOURCED``); the plaatsing-id sits in
+# What the import writes: the OTYS source lets the next upload find the opdrachten;
+# the plaatsing-id sits in
 # ``source_id`` of the service and its placement, the project-id in that of the
 # opdracht. The OTYS API sync (``sync_all_otys_iir_records``) is not scheduled, so
 # nothing else writes it; were it to run, its vacancy ids would share the

@@ -159,12 +159,6 @@
     <nldd-title size="display-4">
     <h2>Team</h2>
     </nldd-title>
-    {% if panel_data.team_external_source and panel_data.user_can_edit_team %}
-      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
-      <nldd-rich-text>
-      <p>Komt uit {{ panel_data.team_external_source }}. Bij de volgende upload worden rol, consultant en periode weer gelijk aan {{ panel_data.team_external_source }}.</p>
-      </nldd-rich-text>
-    {% endif %}
     {# The "Toevoegen" action. Limited-visibility is flagged per placement on its
        own row (an eye chip beside the period), not once for the whole team. #}
     {% if panel_data.user_can_edit_team %}

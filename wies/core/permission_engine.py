@@ -151,17 +151,6 @@ class _Audience:
         raise NotImplementedError
 
 
-class _WiesSourced(_Condition):
-    label = "alleen voor opdrachten uit Wies"
-
-    def holds(self, obj) -> bool:
-        assignment = assignment_of(obj)
-        return assignment is not None and assignment.source in ("wies", "")
-
-
-WIES_SOURCED = _WiesSourced()
-
-
 class _Holder:
     """Who a rule serves. The relation they need to the object is the ``Grant``'s,
     so a holder is only ever the answer to "who"."""

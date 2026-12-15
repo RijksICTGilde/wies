@@ -75,9 +75,6 @@ def build_assignment_panel_data(assignment, request):
         "close_url": build_close_url(request),
         "assignment": assignment,
         "team_rows": team_rows,
-        # Same human label as the "Externe bron" row, so the intro says "OTYS",
-        # not the raw key "otys_iir".
-        "team_external_source": external_source(assignment),
         "user_can_edit": bool(assignment_edit_specs(assignment, request.user)),
         "user_can_delete": has_permission(Verb.DELETE, assignment, request.user),
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
@@ -664,6 +661,23 @@ def build_assignment_edit_panel_data(assignment, request, *, form=None, parent_u
     }
 
 
+def _member_external_note(assignment, member_form) -> str:
+    """What the next upload does to this team row, on an opdracht from OTYS; "" otherwise."""
+    source = external_source(assignment)
+    if not source:
+        return ""
+    service_public_id = member_form["service_public_id"].value()
+    imported = (
+        service_public_id
+        and Service.objects.filter(
+            public_id=service_public_id, assignment=assignment, source=assignment.source
+        ).exists()
+    )
+    if imported:
+        return f"Komt uit {source}. Bij de volgende upload worden rol, consultant en periode weer gelijk aan {source}."
+    return f"Dit teamlid staat niet in {source}. Het blijft staan bij de volgende upload."
+
+
 def build_assignment_member_panel_data(
     assignment, request, *, member_form, member_heading, parent_url=None, back_text=None
 ):
@@ -687,6 +701,7 @@ def build_assignment_member_panel_data(
         "assignment": assignment,
         "member_form": member_form,
         "member_heading": member_heading,
+        "external_note": _member_external_note(assignment, member_form),
         "parent_url": parent_url,
         "back_text": back_text or assignment.name,
         "member_edit_url": reverse("assignment-member-edit", args=[assignment.public_id]),

@@ -20,7 +20,6 @@ from wies.core.permission_engine import (
     PLACED,
     PLACED_ON_SERVICE,
     SELF,
-    WIES_SOURCED,
     Anyone,
     Grant,
     Role,
@@ -90,12 +89,10 @@ rule(
 
 # --- Whole-object DELETE rules ----------------------------------------------
 
-# The next upload brings a deleted OTYS opdracht back, so only Wies's own are deleted here.
 rule(
     DELETE,
     Assignment,
     label="Opdracht verwijderen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],

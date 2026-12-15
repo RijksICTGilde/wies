@@ -26,7 +26,6 @@ from wies.core.permission_engine import (
     OWN,
     PLACED,
     SCOPES,
-    WIES_SOURCED,
     Grant,
     Role,
     Verb,
@@ -167,9 +166,9 @@ class BdmCanEditAnyAssignmentTest(_Setup):
     def test_a_bdm_can_delete_assignment(self):
         assert has_permission(Verb.DELETE, self.assignment, self.admin_user) is True
 
-    def test_a_bdm_cannot_delete_external_assignment(self):
+    def test_a_bdm_can_delete_external_assignment(self):
         ext = Assignment.objects.create(name="X", owner=self.owner, source="otys_iir")
-        assert has_permission(Verb.DELETE, ext, self.admin_user) is False
+        assert has_permission(Verb.DELETE, ext, self.admin_user) is True
 
     def test_a_bdm_can_update_service(self):
         assert has_permission(Verb.UPDATE, self.service, self.admin_user) is True
@@ -192,8 +191,7 @@ class BdmCanEditAnyAssignmentTest(_Setup):
 
 
 class ExternalOpdrachtIsEditableDownTheChainTest(_Setup):
-    """An opdracht from OTYS is edited like one from Wies, down to its diensten and
-    plaatsingen; only deleting it stays Wies's own (the next upload would bring it back)."""
+    """An opdracht from OTYS is edited like one from Wies, down to its diensten and plaatsingen."""
 
     def setUp(self):
         super().setUp()
@@ -230,11 +228,6 @@ class ExternalOpdrachtIsEditableDownTheChainTest(_Setup):
             for user in (self.admin_user, self.placed_user, self.unrelated_user):
                 with self.subTest(rule=label, user=user.email):
                     assert has_permission(Verb.UPDATE, obj, user, field) is expected[(label, user.pk)]
-
-    def test_only_deleting_requires_the_source(self):
-        assert {rule.label for rule in registered_rules().values() if WIES_SOURCED in rule.requires} == {
-            "Opdracht verwijderen"
-        }
 
 
 class TheRoleNotOwnershipReachesTheDienstAndPlaatsingTest(_Setup):

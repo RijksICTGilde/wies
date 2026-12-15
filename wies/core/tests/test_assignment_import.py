@@ -540,14 +540,14 @@ class SyncTest(ImportTestCase):
         assert User.objects.filter(email="bea@rijksoverheid.nl").exists()
         assert Colleague.objects.filter(email="carl@rijksoverheid.nl").exists()
 
-    def test_imported_opdracht_is_editable_but_not_deletable(self):
+    def test_imported_opdracht_is_editable_and_deletable(self):
         self.run_import(_csv({}))
         assignment = Assignment.objects.get()
         owner = User.objects.get(email="bea@rijksoverheid.nl")
         Group.objects.get_or_create(name=ROLE_BUSINESS_MANAGER)[0].user_set.add(owner)
 
         assert has_permission(Verb.UPDATE, assignment, owner)
-        assert not has_permission(Verb.DELETE, assignment, owner)
+        assert has_permission(Verb.DELETE, assignment, owner)
 
 
 class UserTest(ImportTestCase):

@@ -1244,11 +1244,11 @@ class AssignmentDeleteViewTests(TestCase):
         self.assertContains(response, "Verwijder opdracht")
         self.assertContains(response, "Behoud opdracht")
 
-    def test_bdm_owner_cannot_delete_otys_iir_assignment(self):
+    def test_bdm_owner_can_delete_otys_iir_assignment(self):
         self.client.force_login(self.owner_user)
         response = self.client.post(self.external_url)
-        assert response.status_code == 403
-        assert Assignment.objects.filter(id=self.external_assignment.id).exists()
+        assert response.status_code == 200
+        assert not Assignment.objects.filter(id=self.external_assignment.id).exists()
 
     def test_change_assignment_holder_cannot_delete(self):
         self.client.force_login(self.admin_user)
@@ -1293,13 +1293,11 @@ class AssignmentDeleteViewTests(TestCase):
         assert response.status_code == 403
         assert Assignment.objects.filter(id=self.assignment.id).exists()
 
-    def test_a_bdm_cannot_delete_otys_iir_assignment(self):
-        """A Business Manager cannot delete non-wies-sourced assignments: the
-        ``_is_wies_sourced`` gate runs before the role branch."""
+    def test_a_bdm_can_delete_otys_iir_assignment(self):
         admin_user = grant_business_manager(
             User.objects.create_user(email="opdrachtbeheer-del@rijksoverheid.nl", first_name="O", last_name="B")
         )
         self.client.force_login(admin_user)
         response = self.client.post(self.external_url)
-        assert response.status_code == 403
-        assert Assignment.objects.filter(id=self.external_assignment.id).exists()
+        assert response.status_code == 200
+        assert not Assignment.objects.filter(id=self.external_assignment.id).exists()
