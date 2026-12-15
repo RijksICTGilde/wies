@@ -130,6 +130,31 @@
   <nldd-box>
   <nldd-container padding="16">
   <nldd-title size="display-5">
+  <h2>Handmatige opdrachten koppelen aan OTYS</h2>
+  </nldd-title>
+  <nldd-spacer size="4" direction="vertical"></nldd-spacer>
+  <nldd-rich-text>
+  <p>
+    Zoekt handmatige opdrachten met dezelfde consultant als een opdracht uit
+    OTYS. Per opdracht kies je of je ze koppelt: de omschrijving, taken en
+    teamleden die alleen in Wies staan, gaan dan mee naar de OTYS-opdracht.
+  </p>
+  </nldd-rich-text>
+  <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+  <form novalidate
+        hx-post="{{ url('staff-database') }}"
+        hx-target="#merge-preview-mount"
+        hx-swap="innerHTML">
+    {{ get_csrf_hidden_input(request) }}
+    <input type="hidden" name="action" value="link_otys_preview" />
+    <nldd-button appearance="secondary" type="submit" text="Zoek opdrachten om te koppelen"></nldd-button>
+  </form>
+  </nldd-container>
+  </nldd-box>
+  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  <nldd-box>
+  <nldd-container padding="16">
+  <nldd-title size="display-5">
   <h2>Onboarding resetten</h2>
   </nldd-title>
   <nldd-spacer size="4" direction="vertical"></nldd-spacer>

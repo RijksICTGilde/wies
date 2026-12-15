@@ -77,6 +77,9 @@ def _attach_audit_sentence(event) -> None:
         joined_ids = ", ".join(f"#{i}" for i in ids)
         event.sentence = f"{author} heeft {len(ids)} {noun} samengevoegd ({joined_ids})."
         return
+    if event.context.get("linked_from"):
+        event.sentence = f'{author} heeft de handmatige opdracht "{event.context["linked_from"]}" hiermee samengevoegd.'
+        return
     label = _field_phrase(event.context.get("field_label") or "een veld")
     if event.render_kind == "collection":
         clauses = [entry["text"] for entry in event.diff_entries or []]

@@ -21,6 +21,7 @@ from wies.core.models import (
     Service,
     Skill,
 )
+from wies.core.public_id import parse_public_ids
 from wies.core.roles import (
     staff_required,
     user_admin_required,
@@ -28,6 +29,8 @@ from wies.core.roles import (
 from wies.core.services import role_matrix as role_matrix_rules
 from wies.core.services.assignments import find_duplicate_groups, merge_group
 from wies.core.services.events import create_event
+from wies.core.services.manual_links import find_link_proposals, link_manual_to_imported, link_plan
+from wies.core.services.placements import IMPORT_SOURCE
 from wies.core.services.tasks import create_task, get_latest_tasks, has_active_task
 from wies.rijksauth.services.usage import get_usage_stats
 
@@ -237,6 +240,22 @@ def staff_database(request):
                 for group in groups
             ]
             return render(request, "parts/merge_duplicates_sheet.html", context)
+
+        elif action == "link_otys_preview":
+            context["link_proposals"] = [
+                {"proposal": proposal, **link_plan(proposal.manual, proposal.imported)}
+                for proposal in find_link_proposals()
+            ]
+            return render(request, "parts/link_otys_sheet.html", context)
+
+        elif action == "link_otys_apply":
+            # One pair per POST, so each is confirmed on its own; the box swaps for the outcome.
+            manual_ids = parse_public_ids([request.POST.get("manual")])
+            imported_ids = parse_public_ids([request.POST.get("imported")])
+            manual = get_object_or_404(Assignment, public_id__in=manual_ids, source__in=("wies", ""))
+            imported = get_object_or_404(Assignment, public_id__in=imported_ids, source=IMPORT_SOURCE)
+            link_manual_to_imported(manual, imported, request.user, request)
+            return render(request, "parts/link_otys_done.html", {"manual_name": manual.name, "imported": imported})
 
         elif action == "merge_duplicates_apply":
             # Deliberately not behind ENABLE_DESTRUCTIVE_STAFF_ACTIONS:

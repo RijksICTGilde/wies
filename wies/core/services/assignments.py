@@ -323,22 +323,21 @@ def merge_group(assignments):
 
     for dupe in duplicates:
         for svc in dupe.services.all():
-            start, end = svc.start_date, svc.end_date
-            svc.period_source = "SERVICE"
-            svc.specific_start_date = start
-            svc.specific_end_date = end
-            svc.assignment = target
-            svc.save(
-                update_fields=[
-                    "assignment",
-                    "period_source",
-                    "specific_start_date",
-                    "specific_end_date",
-                ]
-            )
+            move_service(svc, target)
 
         dupe.organization_relations.all().delete()
         dupe.delete()
+
+
+def move_service(service: Service, target: Assignment) -> None:
+    """Moves ``service`` to ``target`` with its own dates pinned, so its period
+    does not change into the target's."""
+    start, end = service.start_date, service.end_date
+    service.period_source = "SERVICE"
+    service.specific_start_date = start
+    service.specific_end_date = end
+    service.assignment = target
+    service.save(update_fields=["assignment", "period_source", "specific_start_date", "specific_end_date"])
 
 
 @contextmanager

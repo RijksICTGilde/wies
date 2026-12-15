@@ -1,0 +1,85 @@
+{# Like the merge sheet, but every pair has its own button: each link is checked and
+   confirmed on its own, and its box swaps for the outcome (link_otys_done.html). #}
+<nldd-sheet id="link-otys-sheet" placement="bottom" data-auto-show data-keep-section-padding accessible-label="Handmatige opdrachten koppelen aan OTYS">
+{% if not link_proposals %}
+  <nldd-simple-section>
+  <nldd-inline-dialog variant="success" text="Niets om te koppelen" supporting-text="Geen handmatige opdracht deelt een consultant met een opdracht uit OTYS in dezelfde periode.">
+  <nldd-button slot="actions" appearance="primary" text="Sluit" data-dismiss-modal></nldd-button>
+  </nldd-inline-dialog>
+  </nldd-simple-section>
+{% else %}
+  <nldd-page sticky-header>
+  <nldd-top-title-bar slot="header" collapse-anchor="link-otys-heading" text="Handmatige opdrachten koppelen aan OTYS" dismiss-text="Sluit"></nldd-top-title-bar>
+  <nldd-simple-section>
+  <nldd-title size="display-3">
+  <h2 id="link-otys-heading">Handmatige opdrachten koppelen aan OTYS</h2>
+  </nldd-title>
+  <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+  <nldd-rich-text>
+  <p>
+    {{ link_proposals | length }} {{ "handmatige opdracht lijkt" if link_proposals | length == 1 else "handmatige opdrachten lijken" }}
+    op een opdracht uit OTYS: ze hebben dezelfde consultant in dezelfde periode.
+    Koppel je ze, dan blijft de OTYS-opdracht staan en gaat de handmatige weg.
+    Wat alleen in de handmatige opdracht staat, gaat mee. Bekijk ze een voor een.
+    Koppelen kan niet ongedaan worden gemaakt.
+  </p>
+  </nldd-rich-text>
+  <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% for item in link_proposals %}
+    {% set proposal = item.proposal %}
+    <div id="link-otys-{{ loop.index }}">
+      <nldd-box>
+      <nldd-container padding="16">
+      <nldd-title size="display-5">
+      <h3>{{ proposal.manual.name }}</h3>
+      </nldd-title>
+      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
+      <nldd-rich-text>
+      <p>
+        Gaat op in de OTYS-opdracht <strong>{{ proposal.imported.name }}</strong>.
+        Samen hebben ze {{ proposal.shared | map(attribute="name") | join(", ") }}.
+        {% if item.takes_description %}De omschrijving gaat mee, want die is in OTYS leeg.{% endif %}
+      </p>
+      </nldd-rich-text>
+      {% if item.rows %}
+        <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+        <nldd-list appearance="simple" accessible-label="Team van {{ proposal.manual.name }}">
+        {% for row in item.rows %}
+          <nldd-list-item>
+          <nldd-cell width="fit-content">
+          {% if row.vacant %}
+            <nldd-avatar size="24" icon="text-document" decorative></nldd-avatar>
+          {% else %}
+            <nldd-avatar size="24" name="{{ row.consultant }}" decorative></nldd-avatar>
+          {% endif %}
+          </nldd-cell>
+          <nldd-spacer-cell size="8"></nldd-spacer-cell>
+          <nldd-text-cell text="{{ row.consultant }}"></nldd-text-cell>
+          <nldd-spacer-cell size="12"></nldd-spacer-cell>
+          <nldd-text-cell width="fit-content" horizontal-alignment="right" text="{{ row.action }}"></nldd-text-cell>
+          </nldd-list-item>
+        {% endfor %}
+        </nldd-list>
+      {% endif %}
+      <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+      <form novalidate
+            hx-post="{{ url('staff-database') }}"
+            hx-target="#link-otys-{{ loop.index }}"
+            hx-swap="innerHTML">
+        {{ get_csrf_hidden_input(request) }}
+        <input type="hidden" name="action" value="link_otys_apply" />
+        <input type="hidden" name="manual" value="{{ proposal.manual.public_id }}" />
+        <input type="hidden"
+               name="imported"
+               value="{{ proposal.imported.public_id }}" />
+        <nldd-button appearance="primary" type="submit" text="Koppel aan {{ proposal.imported.name }}"></nldd-button>
+      </form>
+      </nldd-container>
+      </nldd-box>
+    </div>
+    <nldd-spacer size="16" direction="vertical"></nldd-spacer>
+  {% endfor %}
+  </nldd-simple-section>
+  </nldd-page>
+{% endif %}
+</nldd-sheet>

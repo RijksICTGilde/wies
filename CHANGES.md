@@ -4,6 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
+- xxx: on the Database page, an Applicatiebeheerder can link an opdracht entered by hand to the OTYS opdracht with the same consultant, one by one: the OTYS opdracht stays and takes over the description, Taken, hours and team members only Wies had
 - 920: opdrachten from the OTYS upload can be edited in Wies and deleted with the same rights as Wies's own; a re-upload no longer clears a description, business manager, opdrachtgever or date that is empty in the file; their Updates tab is shown too
 - 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
 - 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
