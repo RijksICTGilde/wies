@@ -36,19 +36,50 @@ REQUEST_DURATION_CHOICES = [
 ]
 
 
+# The colours a user admin can give an onderdeel: the Rijkshuisstijl colours, as
+# NLDD draws its theme swatches, the same in light and dark mode, without the
+# muddy bruin, donkerbruin and mosgroen. After them come light tints of the
+# darker ones (see services/avatars.py), for when there are more onderdelen.
+SUBORGANIZATION_COLOURS = (
+    "hemelblauw",
+    "oranje",
+    "robijnrood",
+    "groen",
+    "paars",
+    "donkergeel",
+    "lintblauw",
+    "roze",
+    "donkergroen",
+    "lichtblauw",
+    "violet",
+    "rood",
+    "mintgroen",
+    "donkerblauw",
+    "geel",
+    "lichtoranje",
+    "lichtpaars",
+    "lichtgroen",
+    "lichtrobijnrood",
+    "lichtlintblauw",
+    "lichtrood",
+    "lichtdonkergroen",
+    "lichtdonkerblauw",
+)
+
+# Name and colour; an onderdeel without a colour stays neutral.
 DEFAULT_SUBORGANIZATIONS = {
-    "Rijksconsultants",
-    "I-Interim Rijk",
-    "Rijks ICT Gilde",
-    "Rijks I-Traineeship",
-    "Innoveren met Impact",
-    "RADIO",
-    "Leer en ontwikkel campus",
-    "Intercoach",
-    "Mindful Rijk",
-    "Gateway review",
-    "Delta review",
-    "Digi Gilde",
+    "I-Interim Rijk": "hemelblauw",
+    "Rijksconsultants": "oranje",
+    "Rijks ICT Gilde": "robijnrood",
+    "Rijks I-Traineeship": "groen",
+    "Innoveren met Impact": "",
+    "RADIO": "",
+    "Leer en ontwikkel campus": "",
+    "Intercoach": "",
+    "Mindful Rijk": "",
+    "Gateway review": "",
+    "Delta review": "",
+    "Digi Gilde": "",
 }
 
 
@@ -131,6 +162,12 @@ class Suborganization(models.Model):
     # URL-facing identifier; the integer PK is never exposed in URLs.
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     name = models.CharField(max_length=100, unique=True)
+    colour = models.CharField(
+        "Kleur",
+        max_length=20,
+        blank=True,
+        choices=[(colour, colour.capitalize()) for colour in SUBORGANIZATION_COLOURS],
+    )
 
     class Meta:
         ordering = [Lower("name")]

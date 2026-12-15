@@ -36,14 +36,14 @@
       <div class="bezetting-person">
         {# On the bench the role is the most recent one; the bench bar says so. #}
         <nldd-identity text="{{ row.colleague.name }}" supporting-text="{{ [row.role, hours_text]|select|join(' · ') }}">
-        <nldd-avatar slot="avatars" name="{{ row.colleague.name }}" decorative></nldd-avatar>
+        <nldd-avatar slot="avatars" name="{{ row.colleague.name }}" decorative{{ avatar_colour(row.colleague.suborganization_id) }}></nldd-avatar>
         </nldd-identity>
         {# Onderdeel and gilde labels only: they explain why a filtered row is
              here, and the full expertise list would fill the cell. #}
         {% if row.colleague.suborganization or row.gilde_labels %}
           <span class="bezetting-person__labels">
             {%- if row.colleague.suborganization -%}
-              <nldd-tag size="sm" color="neutral" text="{{ row.colleague.suborganization.name }}"></nldd-tag>
+              <nldd-tag size="sm" color="{{ onderdeel_tag_colour(row.colleague.suborganization_id) }}" text="{{ row.colleague.suborganization.name }}"></nldd-tag>
             {%- endif -%}
             {%- for name, colour in row.gilde_labels -%}
               <nldd-tag size="sm" color="{{ colour }}" text="{{ name }}"></nldd-tag>

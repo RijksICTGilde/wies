@@ -666,9 +666,11 @@ class BezettingSuborganizationFilterViewTest(TestCase):
 
     def test_row_shows_the_onderdeel_as_a_tag(self):
         # On the tag, not the bare name: the filter sheet lists every name too.
-        response = self.client.get(self.url)
-        assert b'<nldd-tag size="sm" color="neutral" text="Digi Gilde"></nldd-tag>' in response.content
-        assert b'<nldd-tag size="sm" color="neutral" text="Mindful Rijk"></nldd-tag>' in response.content
+        self.digi.colour = "paars"
+        self.digi.save()
+        response = self.client.get(self.url).content.decode()
+        assert '<nldd-tag size="sm" color="paars" text="Digi Gilde"></nldd-tag>' in response
+        assert '<nldd-tag size="sm" color="neutral" text="Mindful Rijk"></nldd-tag>' in response
 
     def test_unknown_suborganization_token_ignored(self):
         # A bogus public_id resolves to no ids: an empty filter shows everyone.

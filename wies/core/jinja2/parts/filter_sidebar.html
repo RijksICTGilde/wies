@@ -110,6 +110,12 @@
           <nldd-checkbox decorative {% if option.value in filter_group.selected_values %}checked{% endif %}></nldd-checkbox>
           </nldd-cell>
           <nldd-spacer-cell size="8"></nldd-spacer-cell>
+          {% if "colour" in option %}
+            <nldd-cell>
+            {% include "parts/onderdeel_colour.html" %}
+            </nldd-cell>
+            <nldd-spacer-cell size="8"></nldd-spacer-cell>
+          {% endif %}
           <nldd-text-cell text="{{ option.label }}"></nldd-text-cell>
           <nldd-spacer-cell size="8"></nldd-spacer-cell>
           {% if option.count is defined %}

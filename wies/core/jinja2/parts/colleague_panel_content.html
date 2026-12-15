@@ -19,7 +19,7 @@
   {# No nldd-list: its roving tabindex makes the row a tab stop of its own, so
      Shift+Tab from the e-mail lands on the row instead of the name. #}
   <nldd-container layout="row" gap="12" vertical-alignment="center" padding-block="10">
-  <nldd-avatar size="48" name="{{ colleague.name }}" decorative></nldd-avatar>
+  <nldd-avatar size="48" name="{{ colleague.name }}" decorative{{ avatar_colour(colleague.suborganization_id) }}></nldd-avatar>
   <nldd-container>
   {# A light-DOM h2: focus_restore.js cannot focus one in nldd-title-cell's shadow root. #}
   <nldd-title size="display-3">

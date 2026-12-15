@@ -3,7 +3,7 @@
      more-menu at the end of the row. #}
   <nldd-list-item>
   <nldd-cell>
-  <nldd-avatar size="40" name="{{ row.display_name }}" decorative></nldd-avatar>
+  <nldd-avatar size="40" name="{{ row.display_name }}" decorative{{ avatar_colour(row.suborganization_id) }}></nldd-avatar>
   </nldd-cell>
   <nldd-spacer-cell size="12"></nldd-spacer-cell>
   {# Role tags inline after the name, like the skill tag on a team member. #}

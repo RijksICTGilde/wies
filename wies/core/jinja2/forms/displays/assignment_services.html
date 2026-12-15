@@ -21,7 +21,7 @@ profiel" with the actions. #}
       {% set has_actions = user_can_edit or row.can_edit_role %}
       <nldd-list-item {% if not has_actions %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
       <nldd-cell>
-      <nldd-avatar size="40" name="{{ row.colleague.name }}" decorative></nldd-avatar>
+      <nldd-avatar size="40" name="{{ row.colleague.name }}" decorative{{ avatar_colour(row.colleague.suborganization_id) }}></nldd-avatar>
       </nldd-cell>
       <nldd-spacer-cell size="12"></nldd-spacer-cell>
       <nldd-text-cell divider-start>

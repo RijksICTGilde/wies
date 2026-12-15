@@ -366,8 +366,8 @@ class TestAssignmentCards:
         cards = self._cards()
         assert list(cards) == ["Cloud Migratie"]
         assert cards["Cloud Migratie"]["team"] == [
-            {"name": "Anna Bakker", "role": "Ontwikkelaar"},
-            {"name": "Jan de Vries", "role": "Tester"},
+            {"name": "Anna Bakker", "role": "Ontwikkelaar", "suborganization_id": None},
+            {"name": "Jan de Vries", "role": "Tester", "suborganization_id": None},
         ]
 
     def test_team_shows_everyone_despite_an_active_role_filter(self):

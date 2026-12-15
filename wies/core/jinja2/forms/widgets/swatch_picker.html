@@ -1,0 +1,21 @@
+{# The picker sets `selected` on its items from its own `value`. Reference
+   colours, as NLDD's own theme picker shows them, the same in both modes. "Geen
+   kleur" is drawn in the grey an avatar without a colour has. `invalid`/`unmet` sit on the
+   picker, the element nldd-form-field._findInput() returns. #}
+{% set ns = namespace(value="") %}
+{% for group_name, group_choices, group_index in widget.optgroups %}
+  {% for option in group_choices if option.selected %}
+    {% set ns.value = option.value %}
+  {% endfor %}
+{% endfor %}
+<nldd-swatch-picker name="{{ widget.name }}" value="{{ ns.value }}" size="sm" {% if widget.attrs['accessible-label'] %}accessible-label="{{ widget.attrs['accessible-label'] }}"{% endif %} {% if widget.attrs.invalid %}invalid unmet="{{ widget.attrs['unmet'] }}"{% endif %}>
+{% for group_name, group_choices, group_index in widget.optgroups %}
+  {% for option in group_choices %}
+    {% if option.value == "geen" %}
+      <nldd-swatch-picker-item value="{{ option.value }}" custom-color="{{ onderdeel_colour_css(none) }}" text="{{ option.label }}"></nldd-swatch-picker-item>
+    {% else %}
+      <nldd-swatch-picker-item value="{{ option.value }}" custom-color="{{ onderdeel_colour_css(option.value) }}" text="{{ option.label }}"></nldd-swatch-picker-item>
+    {% endif %}
+  {% endfor %}
+{% endfor %}
+</nldd-swatch-picker>

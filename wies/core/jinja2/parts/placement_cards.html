@@ -30,7 +30,7 @@
          touch users never get. #}
       {% for member in card.team[:6] %}
         {# djlint:off T028 #}
-        <nldd-avatar size="28" name="{{ member.name }}" accessible-label="{{ member.name }}{% if member.role %}, {{ member.role }}{% endif %}" title="{{ member.name }}{% if member.role %} · {{ member.role }}{% endif %}"></nldd-avatar>
+        <nldd-avatar size="28" name="{{ member.name }}"{{ avatar_colour(member.suborganization_id) }} accessible-label="{{ member.name }}{% if member.role %}, {{ member.role }}{% endif %}" title="{{ member.name }}{% if member.role %} · {{ member.role }}{% endif %}"></nldd-avatar>
         {# djlint:on #}
       {% endfor %}
       {% if card.team|length > 6 %}
@@ -40,7 +40,7 @@
     {% endif %}
   {% else %}
     <nldd-container layout="row" gap="12" vertical-alignment="center">
-    <nldd-avatar size="40" name="{{ card.name }}" decorative></nldd-avatar>
+    <nldd-avatar size="40" name="{{ card.name }}" decorative{{ avatar_colour(card.suborganization_id) }}></nldd-avatar>
     <nldd-container>
     <nldd-title size="display-5">
     <h2>{{ card.name }}</h2>

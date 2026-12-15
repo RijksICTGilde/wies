@@ -35,6 +35,17 @@ class ComboBoxSelect(forms.Select):
         return None
 
 
+class SwatchPicker(forms.Select):
+    """Single colour choice as a row of NLDD swatches; posts like a <select>."""
+
+    template_name = "forms/widgets/swatch_picker.html"
+
+    def id_for_label(self, id_, index=None):
+        # The host is a custom element, not a labelable control, so the <label>
+        # gets no "for"; nldd-form-field names the group.
+        return None
+
+
 class OrgPickerWidget(forms.Widget):
     """Renders the org picker trigger and its hidden inputs.
 

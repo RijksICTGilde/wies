@@ -7,9 +7,16 @@
   {% endwith %}
 {% endif %}
 {% if suborganizations %}
+  {% set colours = request_suborganization_colours(request) %}
   <nldd-list accessible-label="Onderdelen">
   {% for suborganization in suborganizations %}
     <nldd-list-item>
+    {% with option = {"colour": colours.get(suborganization.id)} %}
+      <nldd-cell>
+      {% include "parts/onderdeel_colour.html" %}
+      </nldd-cell>
+    {% endwith %}
+    <nldd-spacer-cell size="12"></nldd-spacer-cell>
     <nldd-text-cell>
     <p>{{ suborganization.name }}</p>
     <p slot="supporting-text">{{ suborganization.usage_count|default(0) }} {{ "collega" if suborganization.usage_count == 1 else "collega's" }}</p>
