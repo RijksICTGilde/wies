@@ -79,6 +79,11 @@
             <strong>{{ result.users_created }}</strong> {{ "nieuwe gebruiker" if result.users_created == 1 else "nieuwe gebruikers" }} aangemaakt (zie hieronder)
           </li>
         {% endif %}
+        {% if result.warnings %}
+          <li>
+            <strong>{{ result.warnings|length }}</strong> {{ "verschil" if result.warnings|length == 1 else "verschillen" }} binnen een project (zie hieronder)
+          </li>
+        {% endif %}
         {% if result.skills_created %}
           <li>
             <strong>{{ result.skills_created }}</strong> {{ "nieuwe opdrachtrol" if result.skills_created == 1 else "nieuwe opdrachtrollen" }} aangemaakt
@@ -113,6 +118,17 @@
       {% endif %}
       </nldd-rich-text>
       </nldd-banner>
+    {% endif %}
+    {% if result and result.warnings %}
+      <nldd-rich-text>
+      <h2>Verschillen binnen een project</h2>
+      <p>
+        Deze rijen hebben hetzelfde project-id, maar andere opdrachtgegevens. Wies heeft de gegevens van de eerste rij gebruikt. Klopt dat niet? Pas het bestand aan en upload het opnieuw.
+      </p>
+      <ul>
+        {% for warning in result.warnings %}<li>{{ warning }}</li>{% endfor %}
+      </ul>
+      </nldd-rich-text>
     {% endif %}
     {% if result and result.new_users %}
       <nldd-rich-text>

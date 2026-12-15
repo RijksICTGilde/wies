@@ -689,19 +689,18 @@ class ErrorTest(ImportTestCase):
             {"Consultant - Voornaam": "x" * 100, "Consultant - Achternaam": "y" * 100}, "samen langer dan 199"
         )
 
-    def test_second_primary_client_in_one_opdracht(self):
+    def test_second_primary_client_in_one_opdracht_takes_the_first(self):
         result = self.run_import(
             _csv(
-                {"Opdracht - naam": "Goed"},
-                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": BZK_URL},
-                {"Opdracht - naam": "Fout", "Opdrachtgever 1 URL": AZ_URL},
+                {"Opdrachtgever 1 URL": BZK_URL},
+                {"Opdrachtgever 1 URL": AZ_URL},
             )
         )
 
-        assert result["imported"] is True
-        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
-        assert len(result["errors"]) == 1
-        assert result["errors"][0].startswith("Rij 4: een andere 'Opdrachtgever 1 URL' dan op rij 3")
+        assert result["success"] is True, result["errors"]
+        relations = Assignment.objects.get().organization_relations
+        assert list(relations.filter(role="PRIMARY").values_list("organization", flat=True)) == [self.bzk.id]
+        assert result["warnings"] == ["Rij 3: een andere 'Opdrachtgever 1 URL' dan rij 2; die van rij 2 is gebruikt"]
 
     def test_same_primary_client_on_two_rows_is_fine(self):
         result = self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}, {"Opdrachtgever 1 URL": BZK_URL + "/"}))
@@ -867,18 +866,22 @@ class ProjectTest(ImportTestCase):
         assert list(Assignment.objects.values_list("name", flat=True)) == ["Wies", "Wies"]
         assert not Assignment.objects.exclude(source_id="").exists()
 
-    def test_project_rows_with_other_names_form_one_opdracht_only_if_equal(self):
+    def test_project_rows_with_other_names_form_one_opdracht_named_by_the_first(self):
         result = self.run_import(
             _csv(
-                {"Opdracht - naam": "Goed", PROJECT_ID: "G"},
-                {"Opdracht - naam": "Wies", PROJECT_ID: "X"},
-                {"Opdracht - naam": "Wiesje", PROJECT_ID: "X"},
+                {"Opdracht - naam": "Software Engineer", PROJECT_ID: "X"},
+                {"Opdracht - naam": "Software engineer", PROJECT_ID: "X"},
+                {"Opdracht - naam": "Architect", PROJECT_ID: "X"},
             )
         )
 
-        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
-        assert result["errors"] == [
-            "Rij 4: een andere 'Opdracht - naam' dan op rij 3; rijen met hetzelfde project-id horen bij één opdracht"
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert assignment.name == "Software Engineer"
+        assert assignment.services.count() == 3
+        assert result["warnings"] == [
+            "Rij 3: een andere 'Opdracht - naam' dan rij 2; die van rij 2 is gebruikt",
+            "Rij 4: een andere 'Opdracht - naam' dan rij 2; die van rij 2 is gebruikt",
         ]
 
     def test_details_may_come_from_a_later_row(self):
@@ -902,13 +905,26 @@ class ProjectTest(ImportTestCase):
         assert not Assignment.objects.exists()
         assert result["errors"][0] == "Rij 2: de opdrachtnaam ontbreekt"
 
-    def test_conflicting_business_manager(self):
+    def test_conflicting_business_manager_takes_the_first(self):
         result = self.run_import(
             _csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Business manager - email": "bert@rijksoverheid.nl"})
         )
 
-        assert result["imported"] is False
-        assert result["errors"][0].startswith("Rij 3: een andere 'Business manager' dan op rij 2"), result["errors"]
+        assert result["success"] is True, result["errors"]
+        assert Assignment.objects.get().owner.email == "bea@rijksoverheid.nl"
+        assert result["warnings"] == ["Rij 3: een andere 'Business manager' dan rij 2; die van rij 2 is gebruikt"]
+
+    def test_a_skipped_project_gives_no_warnings(self):
+        result = self.run_import(
+            _csv(
+                {PROJECT_ID: "X", "Opdracht - naam": "Een"},
+                {PROJECT_ID: "X", "Opdracht - naam": "Twee", "Opdracht - startdatum": "31-02-2026"},
+                {PROJECT_ID: "G", "Opdracht - naam": "Goed"},
+            )
+        )
+
+        assert list(Assignment.objects.values_list("name", flat=True)) == ["Goed"]
+        assert result["warnings"] == []
 
     def test_dates_per_row_become_the_period_of_their_plaatsing(self):
         result = self.run_import(
@@ -1153,6 +1169,17 @@ class ImportViewTest(ImportTestCase):
         assert "Opdrachten: niets gewijzigd" in again
         assert "nieuwe gebruiker" not in again
         assert "rolnaam" not in again
+
+    def test_differences_within_a_project_are_listed_below_the_banner(self):
+        content = self.upload(_csv({}, {"Opdracht - omschrijving": "Anders"})).content.decode()
+
+        assert "Import geslaagd" in content
+        assert "<strong>1</strong> verschil binnen een project (zie hieronder)" in content
+        assert "<h2>Verschillen binnen een project</h2>" in content
+        assert (
+            "<li>Rij 3: een andere &#39;Opdracht - omschrijving&#39; dan rij 2; die van rij 2 is gebruikt</li>"
+            in content
+        )
 
     def test_new_users_are_listed_below_the_banner(self):
         content = self.upload(_csv({})).content.decode()
