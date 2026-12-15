@@ -4,7 +4,14 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 915: upgrade NLDD design system from 0.32.1 to 0.33.0
+- 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
+- 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
+
+## 2026-12-14
+
+- 914: the opdracht import accepts a different start or end date per row of a project: the row's dates become the period of its plaatsing or aanvraag, and the opdracht runs from the earliest start to the latest end
+- 914: an opdracht skipped for an error in the import file keeps the version of the previous upload instead of being deleted
 
 ## 2026-12-10_2
 
