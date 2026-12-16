@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from wies.core.management.schedule import Scheduler
 from wies.core.models import Task
-from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task, mark_expired_tasks_as_failed
+from wies.core.services.tasks import TASK_COMMANDS, mark_expired_tasks_as_failed
 
 logger = logging.getLogger(__name__)
 
@@ -40,15 +40,6 @@ def make_health_handler(command_instance):
             pass
 
     return HealthHandler
-
-
-def enqueue_scheduled_task(command: str, timeout_minutes: int) -> None:
-    """Queue a scheduled task, unless one for the same command is already pending or running."""
-    if has_active_task(command):
-        logger.info("Scheduled %s skipped: one is already active", command)
-        return
-    create_task(command=command, created_by=None, timeout_minutes=timeout_minutes)
-    logger.info("Scheduled %s queued", command)
 
 
 class Command(BaseCommand):
@@ -82,18 +73,13 @@ class Command(BaseCommand):
         logger.info("Health check server started on port 8080")
 
         logger.info("DB worker started, monitoring for tasks...")
-        scheduler = Scheduler.for_commands(TASK_COMMANDS, timezone.now())
+        scheduler = Scheduler.for_commands(TASK_COMMANDS)
 
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
 
-            for command in scheduler.due(timezone.now()):
-                try:
-                    enqueue_scheduled_task(command, scheduler.schedules[command].timeout_minutes)
-                except Exception:
-                    # A failing enqueue must not take the worker down with it.
-                    logger.exception("Scheduled %s could not be queued", command)
+            scheduler.run()
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
