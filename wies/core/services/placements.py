@@ -116,8 +116,9 @@ ASSIGNMENT_IMPORT_COLUMNS = (
     COL_COLLEAGUE_SUBORGANIZATION,
 )
 
-# The column the error download adds to each row it gives back.
+# The columns the download adds to each row it gives back; the import ignores them.
 ERROR_COLUMN = "Fout"
+WARNING_COLUMN = "Waarschuwing"
 
 # What the import writes: the OTYS source makes the opdrachten read-only in Wies
 # (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
@@ -180,7 +181,7 @@ class _RowValidator:
 
     def row(self, number: int, raw: dict[str, str], value) -> _Row:
         row = _Row(number=number, raw=raw)
-        # A missing name is checked per opdracht (``_flag_inconsistent_opdracht_details``):
+        # A missing name is checked per opdracht (``_flag_missing_opdracht_name``):
         # a row of a project may leave it to another row.
         row.name = value(COL_NAME)
         if len(row.name) > _NAME_MAX_LENGTH:
@@ -357,13 +358,14 @@ def create_assignments_from_xlsx(creator, file, request=None):
     """Brings the imported opdrachten in line with the first sheet of the Excel file.
 
     Rows sharing a project-id form one opdracht; a row without one is an opdracht
-    of its own. Within a project a detail may be left empty, but where rows fill
-    it in they must agree. The project-id, else the plaatsing-ids, match opdrachten
+    of its own. Within a project the first row that fills in a detail decides it;
+    a later row that differs is a warning, not an error. The project-id, else the plaatsing-ids, match opdrachten
     across uploads; the plaatsing-id matches rows: known ids update, new ones are
     created, missing ones are deleted (with their opdracht once empty).
 
-    An opdracht with a faulty row is skipped as a whole; ``annotated_rows`` then
-    holds the full file with an ``ERROR_COLUMN`` for download. A file with no valid
+    An opdracht with a faulty row is skipped as a whole. When a row has an error or
+    a warning, ``annotated_rows`` holds the full file with an ``ERROR_COLUMN`` and a
+    ``WARNING_COLUMN`` (each only when used) for download. A file with no valid
     opdracht changes nothing (``imported: False``), so an earlier import is never
     wiped. ``new_users`` lists accounts the import created.
     """
@@ -392,7 +394,7 @@ def create_assignments_from_xlsx(creator, file, request=None):
             "annotated_rows": [],
         }
     _flag_duplicate_placement_ids(groups)
-    _flag_inconsistent_opdracht_details(groups)
+    _flag_missing_opdracht_name(groups)
 
     errors = []
     reasons: dict[int, str] = {}  # row number → what the error column says
@@ -409,15 +411,22 @@ def create_assignments_from_xlsx(creator, file, request=None):
             errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
             reasons[row.number] = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
     errors = [message for _, message in sorted(errors, key=lambda error: error[0])]
-    annotated_rows = (
-        [{**raw, ERROR_COLUMN: reasons.get(number, "")} for number, raw in enumerate(raw_rows, start=2)]
-        if reasons
-        else []
-    )
+    differences = sorted(w for rows in valid_groups.values() for w in _differing_opdracht_details(rows))
+    warnings = [f"Rij {number}: {message}" for number, message in differences]
+    cautions: dict[int, list[str]] = {}  # row number → what the warning column says
+    for number, message in differences:
+        cautions.setdefault(number, []).append(message)
+    added = {ERROR_COLUMN: reasons, WARNING_COLUMN: {n: "; ".join(m) for n, m in cautions.items()}}
+    added = {column: by_row for column, by_row in added.items() if by_row}
     annotated = {
-        "annotated_rows": annotated_rows,
-        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
-        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
+        "annotated_rows": [
+            {**raw, **{column: by_row.get(number, "") for column, by_row in added.items()}}
+            for number, raw in enumerate(raw_rows, start=2)
+        ]
+        if added
+        else [],
+        # A file downloaded from an earlier import may still carry these columns: replace them, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name not in (ERROR_COLUMN, WARNING_COLUMN)), *added],
     }
     if not valid_groups:
         return {"success": False, "imported": False, "errors": errors, **annotated}
@@ -440,6 +449,7 @@ def create_assignments_from_xlsx(creator, file, request=None):
         **counts,
         "new_users": new_users,
         "errors": errors,
+        "warnings": warnings,
         **annotated,
     }
 
@@ -478,33 +488,37 @@ _OPDRACHT_DETAILS = (
 )
 
 
-def _flag_inconsistent_opdracht_details(groups: dict[_GroupKey, list[_Row]]) -> None:
-    """Rows of one project describe one opdracht: a detail may be empty on a row, not different.
-
-    Dates are no such detail: OTYS gives each plaatsing its own (``_period_fields``).
-
-    An opdracht needs a name, so a group where no row gives one is an error on its first row.
-    """
+def _flag_missing_opdracht_name(groups: dict[_GroupKey, list[_Row]]) -> None:
+    """An opdracht needs a name, so a group where no row gives one is an error on its first row."""
     for rows in groups.values():
         if not any(row.name for row in rows):
             rows[0].errors.append("de opdrachtnaam ontbreekt")
-        for label, detail in _OPDRACHT_DETAILS:
-            first: tuple[_Row, object] | None = None
-            for row in rows:
-                current = detail(row)
-                if not current:
-                    continue
-                if first is None:
-                    first = (row, current)
-                elif current != first[1]:
-                    row.errors.append(
-                        f"een andere '{label}' dan op rij {first[0].number}; "
-                        "rijen met hetzelfde project-id horen bij één opdracht"
-                    )
+
+
+def _differing_opdracht_details(rows: list[_Row]) -> list[tuple[int, str]]:
+    """``(row number, warning)`` for each row of a project that fills in a detail
+    differently from the first row that does; that first row's value is the one used.
+
+    Dates are no such detail: OTYS gives each plaatsing its own (``_period_fields``).
+    """
+    warnings = []
+    for label, detail in _OPDRACHT_DETAILS:
+        first: _Row | None = None
+        for row in rows:
+            current = detail(row)
+            if not current:
+                continue
+            if first is None:
+                first = row
+            elif current != detail(first):
+                warnings.append(
+                    (row.number, f"een andere '{label}' dan rij {first.number}; die van rij {first.number} is gebruikt")
+                )
+    return warnings
 
 
 def _merged(rows: list[_Row], attribute: str):
-    """The detail from the first row that fills it in; ``_flag_inconsistent_opdracht_details`` made sure they agree."""
+    """The detail from the first row that fills it in (``_differing_opdracht_details`` warns about the others)."""
     return next((getattr(row, attribute) for row in rows if getattr(row, attribute)), None)
 
 
@@ -577,10 +591,16 @@ def _claim_assignments(
 
 
 def _organization_rows(rows: list[_Row]) -> list[dict]:
-    """The opdracht's clients as ``AssignmentEditables.organizations`` saves them; an org keeps its first role."""
+    """The opdracht's clients as ``AssignmentEditables.organizations`` saves them; an org keeps its first role.
+
+    Only the first row's opdrachtgever 1 is primary (``_differing_opdracht_details`` warns about the others).
+    """
     seen = {}
+    primary = next((client for row in rows if (client := _primary_client(row))), None)
     for row in rows:
         for organization, role in row.clients:
+            if role == "PRIMARY" and organization != primary:
+                continue
             seen.setdefault(organization.id, {"organization": organization, "role": role})
     return sort_organization_rows(seen.values())
 
