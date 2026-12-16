@@ -15,7 +15,7 @@ permissions + ``@permission_required`` decorators, not duplicated here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -152,11 +152,21 @@ class _Audience:
 
 
 class _WiesSourced(_Condition):
-    label = "alleen voor opdrachten uit Wies"
+    """The object and everything it hangs from are Wies's own. A Wies opdracht can
+    carry team members the OTYS import keeps; those stay read-only here, while the
+    opdracht and its other members are edited in Wies."""
+
+    label = "alleen voor gegevens uit Wies"
 
     def holds(self, obj) -> bool:
         assignment = assignment_of(obj)
-        return assignment is not None and assignment.source in ("wies", "")
+        if assignment is None or not assignment.is_wies_sourced:
+            return False
+        if isinstance(obj, Placement):
+            return obj.is_wies_sourced and obj.service.is_wies_sourced
+        if isinstance(obj, Service):
+            return obj.is_wies_sourced
+        return True
 
 
 WIES_SOURCED = _WiesSourced()
@@ -292,12 +302,44 @@ def has_permission(
     - Returns False for anonymous users.
     - Lookup order: ``(verb, model, field.name)`` → ``(verb, model, None)``.
     """
+    return any(fn(user, obj) for fn in _rules_for(verbs, obj, user, field))
+
+
+def has_permission_regardless_of_source(
+    verbs: Verb | list[Verb] | tuple[Verb, ...],
+    obj,
+    user,
+    field: Editable | EditableGroup | EditableCollection | None = None,
+) -> bool:
+    """Like ``has_permission``, but sets ``WIES_SOURCED`` aside: whether ``user``
+    would be allowed if the data were Wies's own. Any other condition still applies.
+
+    For explaining a missing pencil ("Wordt beheerd in OTYS") only to someone who
+    would otherwise have had it; never as a gate for a change.
+    """
+    for fn in _rules_for(verbs, obj, user, field):
+        # A test may swap a rule for a plain callable; that one has no conditions to skip.
+        if not isinstance(fn, Rule):
+            allowed = fn(user, obj)
+        else:
+            allowed = all(condition.holds(obj) for condition in fn.requires if condition is not WIES_SOURCED) and any(
+                (replace(grant, requires=None) if grant.requires is WIES_SOURCED else grant).holds(user, obj, fn.verb)
+                for grant in fn.grants
+            )
+        if allowed:
+            return True
+    return False
+
+
+def _rules_for(verbs, obj, user, field) -> list:
+    """The rules ``has_permission`` consults: per verb ``(verb, model, field.name)``,
+    else ``(verb, model, None)``. None at all for an anonymous user."""
     if not getattr(user, "is_authenticated", False):
-        return False
+        return []
 
     if field is not None:
         if field.model is None:
-            return False
+            return []
         model = field.model
         fname = field.name
     else:
@@ -305,11 +347,8 @@ def has_permission(
         fname = None
 
     verb_iter = verbs if isinstance(verbs, (list, tuple)) else (verbs,)
-    for verb in verb_iter:
-        fn = _RULES.get((verb, model, fname)) or _RULES.get((verb, model, None))
-        if fn and fn(user, obj):
-            return True
-    return False
+    rules = (_RULES.get((verb, model, fname)) or _RULES.get((verb, model, None)) for verb in verb_iter)
+    return [fn for fn in rules if fn]
 
 
 def registered_rules() -> dict[tuple[Verb, type, str | None], Rule]:

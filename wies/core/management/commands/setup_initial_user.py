@@ -61,20 +61,32 @@ def _create_dev_placements(colleague):
         .order_by("-assignment__end_date")[:2]
     )
 
+    # Roles kept in OTYS: one on a Wies opdracht (a mixed team), one on an OTYS opdracht.
+    taken = {s.assignment_id for s in current_services + historical_services}
+    otys_services = [
+        service
+        for service in (
+            _active_otys_service(today, taken, assignment_source="wies"),
+            _active_otys_service(today, taken, assignment_source="otys_iir"),
+        )
+        if service
+    ]
+
     placement_count = 0
-    for service in current_services + historical_services:
+    for service in current_services + historical_services + otys_services:
         Placement.objects.create(
             colleague=colleague,
             service=service,
             period_source="SERVICE",
-            source="wies",
+            # A placement is kept where its role is.
+            source=service.source,
         )
         placement_count += 1
 
     # Ensure one assignment has both an active and an ended placement for this colleague.
     # Find a sibling service (different skill) on one of the active assignments and create
     # an already-ended placement on it, giving the "split tile" scenario.
-    placed_service_ids = {s.pk for s in current_services}
+    placed_service_ids = {s.pk for s in current_services + otys_services}
     for service in current_services:
         sibling = (
             Service.objects.filter(assignment=service.assignment)
@@ -89,7 +101,7 @@ def _create_dev_placements(colleague):
                 period_source="PLACEMENT",
                 specific_start_date=today.replace(year=today.year - 1),
                 specific_end_date=today - timedelta(days=60),
-                source="wies",
+                source=sibling.source,
             )
             placement_count += 1
             break
@@ -119,6 +131,18 @@ def _create_dev_placements(colleague):
         finished_assignment.owner = colleague
         finished_assignment.save(update_fields=["owner"])
         logger.info("Set colleague as BM on finished assignment: %s", finished_assignment.name)
+
+
+def _active_otys_service(today, taken: set[int], *, assignment_source: str) -> Service | None:
+    """An OTYS role on a running opdracht of ``assignment_source`` not in ``taken``,
+    an open one first; None when the dummy data has none."""
+    return (
+        Service.objects.filter(source="otys_iir", assignment__source=assignment_source, assignment__end_date__gte=today)
+        .exclude(assignment_id__in=taken)
+        .select_related("assignment")
+        .order_by(models.F("placements").asc(nulls_first=True), "assignment__name")
+        .first()
+    )
 
 
 def _link_users_to_colleagues():

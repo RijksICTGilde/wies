@@ -72,11 +72,21 @@
       <nldd-rich-text>
       <ul>
         <li>{{ count_line("Opdrachten", result.assignments_created, result.assignments_updated, result.assignments_deleted) }}</li>
+        {% if result.assignments_linked %}
+          <li>
+            <strong>{{ result.assignments_linked }}</strong> {{ "Wies-opdracht" if result.assignments_linked == 1 else "Wies-opdrachten" }} met teamleden uit OTYS
+          </li>
+        {% endif %}
         <li>{{ count_line("Plaatsingen", result.placements_created, result.placements_updated, result.placements_deleted) }}</li>
         <li>{{ count_line("Aanvragen", result.open_services_created, result.open_services_updated, result.open_services_deleted) }}</li>
         {% if result.users_created %}
           <li>
             <strong>{{ result.users_created }}</strong> {{ "nieuwe gebruiker" if result.users_created == 1 else "nieuwe gebruikers" }} aangemaakt (zie hieronder)
+          </li>
+        {% endif %}
+        {% if result.warnings %}
+          <li>
+            <strong>{{ result.warnings|length }}</strong> {{ "verschil" if result.warnings|length == 1 else "verschillen" }} binnen een project (zie hieronder)
           </li>
         {% endif %}
         {% if result.skills_created %}
@@ -99,7 +109,7 @@
           {% else %}
             Geen enkele opdracht kon worden geïmporteerd: {{ errors_found|lower }}. Er is niets gewijzigd.
           {% endif %}
-          <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen (Excel)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
+          <a href="{{ url('assignment-import-errors') }}">Download je bestand met de meldingen (Excel)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
         </p>
       {% elif file_errors %}
         {# The message itself sits at the field; repeated here, a screen reader reads it twice. #}
@@ -113,6 +123,15 @@
       {% endif %}
       </nldd-rich-text>
       </nldd-banner>
+    {% endif %}
+    {% if result and result.warnings %}
+      <nldd-rich-text>
+      <h2>Verschillen binnen een project</h2>
+      <p>
+        Sommige rijen hebben hetzelfde project-id, maar andere opdrachtgegevens. Wies heeft de gegevens van de eerste rij gebruikt.
+        <a href="{{ url('assignment-import-errors') }}">Download je bestand met de meldingen (Excel)</a>: bij die rijen staat in de kolom 'Waarschuwing' welk gegeven verschilt. Klopt het niet? Pas het bestand aan en upload het opnieuw.
+      </p>
+      </nldd-rich-text>
     {% endif %}
     {% if result and result.new_users %}
       <nldd-rich-text>

@@ -6,7 +6,7 @@ Wies separates authority by what it lets you do, not by seniority.
 | ------------------- | ------------------------ | ------------------------------------------------------------ |
 | Applicatiebeheerder | `STAFF_EMAILS` (env var) | the maintenance pages and opdrachtrollen, nothing functional |
 | Gebruikersbeheerder | role (Django group)      | users, labels, onderdelen, and keeping contract hours        |
-| Business Manager    | role (Django group)      | any wies-sourced opdracht, and reading the hours             |
+| Business Manager    | role (Django group)      | any wies-sourced opdracht or team member, and reading hours  |
 | Consultant          | role (Django group)      | being counted in Bezetting                                   |
 
 What each may do is on the page **Beheer > Rollen**, which reads the rules

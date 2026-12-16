@@ -77,6 +77,9 @@ def save_service_from_form(assignment: Assignment, form) -> Service:
         if service is None:
             msg = "Een of meer diensten bestaan niet meer. Herlaad de pagina en probeer opnieuw."
             raise ValidationError(msg)
+        if not service.is_wies_sourced:
+            msg = f"Dit teamlid wordt beheerd in {service.get_source_display()} en kan hier niet worden gewijzigd."
+            raise ValidationError(msg)
         service.description = description
         for field, value in request_fields.items():
             setattr(service, field, value)
@@ -382,9 +385,9 @@ def assignment_edit_specs(assignment, user, only=None):
     ]
 
 
-def external_source(assignment: Assignment) -> str:
-    """The system that manages ``assignment`` ("OTYS"), or "" for Wies."""
-    return assignment.get_source_display() if assignment.source not in ("wies", "") else ""
+def external_source(obj: Assignment | Service) -> str:
+    """The system that manages ``obj``, an opdracht or a team member ("OTYS"), or "" for Wies."""
+    return "" if obj.is_wies_sourced else obj.get_source_display()
 
 
 def active_assignments_for(colleague: Colleague) -> list[dict]:

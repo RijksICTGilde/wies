@@ -38,7 +38,7 @@
     </nldd-toolbar-item>
     </nldd-toolbar>
     <nldd-spacer size="12" direction="vertical"></nldd-spacer>
-  {% elif panel_data.external_source %}
+  {% elif panel_data.external_source and panel_data.show_source_notes %}
     {# Without this there is no telling why the pencil is missing. #}
     <nldd-rich-text>
     <p>Wordt beheerd in {{ panel_data.external_source }}. Wijzigen kan alleen daar.</p>

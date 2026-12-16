@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 
-from wies.core.models import Assignment, Colleague, Service, Skill
+from wies.core.models import WIES_SOURCES, Assignment, Colleague, Service, Skill
 from wies.core.services.assignments import member_audit_event
 
 if TYPE_CHECKING:
@@ -24,9 +24,9 @@ if TYPE_CHECKING:
 
 
 def _otys_services() -> QuerySet[Service]:
-    """Services on an opdracht another system keeps (OTYS). Same line as
-    ``WIES_SOURCED`` in permission_engine."""
-    return Service.objects.exclude(assignment__source__in=["wies", ""])
+    """Services another system keeps (OTYS): all on an OTYS opdracht, and those the
+    import adds to a Wies opdracht. Same line as ``WIES_SOURCED`` in permission_engine."""
+    return Service.objects.exclude(Q(source__in=WIES_SOURCES) & Q(assignment__source__in=WIES_SOURCES))
 
 
 def annotate_skill_usage(qs: QuerySet[Skill]) -> QuerySet[Skill]:

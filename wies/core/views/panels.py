@@ -27,7 +27,7 @@ from wies.core.models import (
     Placement,
     Service,
 )
-from wies.core.permission_engine import Verb, has_permission
+from wies.core.permission_engine import Verb, has_permission, has_permission_regardless_of_source
 from wies.core.querysets import (
     annotate_placement_dates,
     label_categories_for_everyone,
@@ -78,9 +78,16 @@ def build_assignment_panel_data(assignment, request):
         # Same human label as the "Externe bron" row, so the intro says "OTYS",
         # not the raw key "otys_iir".
         "team_external_source": external_source(assignment),
+        # A Wies opdracht with members the OTYS import keeps: each such row says so.
+        "team_partly_external": assignment.is_wies_sourced and assignment.has_otys_services,
         "user_can_edit": bool(assignment_edit_specs(assignment, request.user)),
         "user_can_delete": has_permission(Verb.DELETE, assignment, request.user),
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
+        # "Beheerd in OTYS" explains a missing pencil: said only to whoever would
+        # otherwise have had one.
+        "show_source_notes": has_permission_regardless_of_source(
+            Verb.UPDATE, assignment, request.user, AssignmentEditables.services
+        ),
         "organization_count": assignment.organization_relations.count(),
         # Read-only display context: per-field inline edit was replaced by the
         # edit child sheet, so the panel shows values directly.
@@ -146,12 +153,17 @@ def build_service_edit_sheet(row, request, *, back_text):
     which leaves the host panel read-only. ``back_text`` names the host panel.
     The heading follows the row menu's item: a vacancy is an aanvraag.
     """
-    member_sheet = build_assignment_member_panel_data(
-        row["service"].assignment,
-        request,
-        member_form=ServiceForm(initial=row, skill_choices=skill_choices()),
-        member_heading="Teamlid wijzigen" if row["placement"] else "Aanvraag wijzigen",
-        back_text=back_text,
+    # A member the OTYS import keeps gets no member sheet, even on a Wies opdracht.
+    member_sheet = (
+        build_assignment_member_panel_data(
+            row["service"].assignment,
+            request,
+            member_form=ServiceForm(initial=row, skill_choices=skill_choices()),
+            member_heading="Teamlid wijzigen" if row["placement"] else "Aanvraag wijzigen",
+            back_text=back_text,
+        )
+        if row["service"].is_wies_sourced
+        else None
     )
     if member_sheet is not None:
         return member_sheet
@@ -517,8 +529,14 @@ def build_aanvraag_panel_data(service, request):
         "assignment": assignment,
         "assignment_url": build_panel_url(request, opdracht=assignment.public_id),
         "period_text": request_period_text(service) or "Geen periode opgegeven",
-        "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
-        "external_source": external_source(assignment),
+        # A member the OTYS import keeps is read-only, even on a Wies opdracht.
+        "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services)
+        and service.is_wies_sourced,
+        "external_source": external_source(assignment) or external_source(service),
+        # Said only to whoever would otherwise have had the pencil.
+        "show_source_notes": has_permission_regardless_of_source(
+            Verb.UPDATE, assignment, request.user, AssignmentEditables.services
+        ),
         # The sheet sits on this panel, so saving or going back lands here again.
         "edit_url": build_panel_url(request, aanvraag=service.public_id, bewerken=1),
     }
