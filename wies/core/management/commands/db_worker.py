@@ -98,8 +98,13 @@ class Command(BaseCommand):
 
             now = timezone.now()
             if now >= next_sync:
-                enqueue_organization_sync()
+                # Advance first: a failing enqueue must neither retry every
+                # second nor take the worker down with it.
                 next_sync = next_organization_sync(now)
+                try:
+                    enqueue_organization_sync()
+                except Exception:
+                    logger.exception("Scheduled sync_organizations could not be queued")
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
