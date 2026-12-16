@@ -404,7 +404,9 @@ def create_assignments_from_xlsx(creator, file, request=None):
 
     Rows with a Wies-id add their plaatsingen to that Wies opdracht instead: the
     opdracht keeps its own details and is never deleted, only its OTYS team members
-    follow the file.
+    follow the file. The Wies-id is no detail but decides the opdracht, so unlike
+    the details it is an error when a project's rows differ in it, an empty cell
+    included (``_flag_inconsistent_wies_ids``).
 
     An opdracht with a faulty row is skipped as a whole. When a row has an error or
     a warning, ``annotated_rows`` holds the full file with an ``ERROR_COLUMN`` and a
@@ -520,7 +522,11 @@ def _flag_duplicate_placement_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
 
 
 def _flag_inconsistent_wies_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
-    """A project is one opdracht: its rows all name the same Wies opdracht, or none."""
+    """A project is one opdracht: its rows all name the same Wies opdracht, or none.
+
+    An empty Wies-id differs too: unlike a detail it isn't left to another row, as
+    it decides where the plaatsingen go, and a guess would put them on the wrong opdracht.
+    """
     rows_by_project: dict[str, list[_Row]] = {}
     for rows in groups.values():
         for row in rows:
