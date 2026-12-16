@@ -5,6 +5,7 @@ This files lists the changes during the lifetime of this project.
 ## unreleased
 
 - 921: rows of one project-id with different opdracht details (name, description, business manager, opdrachtgever 1) no longer skip the project: the first row that fills in a detail decides it, and the downloadable file marks the differing rows in a "Waarschuwing" column
+- 915: upgrade NLDD design system from 0.32.1 to 0.33.0
 - 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
 - 866: (internal) Dependabot PRs with only minor and patch updates are merged automatically once the tests pass, and then deployed; updates are grouped per ecosystem and wait a week after release, majors, NLDD and linter upgrades still need a human
 
