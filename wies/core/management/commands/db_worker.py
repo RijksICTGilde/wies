@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import logging
 import signal
@@ -5,21 +6,19 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import schedule
 from django.core import management
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
 from wies.core.models import Task
-from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task, mark_expired_tasks_as_failed
+from wies.core.services.tasks import TASK_COMMANDS, create_task, mark_expired_tasks_as_failed
 
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_TIMEOUT_SECONDS = 300
 
-# Times are UTC, the container's timezone.
-ORGANIZATION_SYNC_TIME = "02:21"
+ORGANIZATION_SYNC_TIME = dt.time(2, 21, tzinfo=dt.UTC)
 
 
 def make_health_handler(command_instance):
@@ -45,13 +44,17 @@ def make_health_handler(command_instance):
     return HealthHandler
 
 
-def enqueue_scheduled_task(command: str) -> None:
-    """Queue a task for the scheduler, unless one is already pending or running."""
-    if has_active_task(command):
-        logger.info("Scheduled %s skipped: a task is already active", command)
+def enqueue_due_organization_sync(now: dt.datetime) -> None:
+    """Queue today's organization sync once it is due and no sync task was created since.
+
+    The Task table is the memory: a worker that was down at the sync time
+    catches up when it starts, and a manual sync after that time counts too.
+    """
+    due = dt.datetime.combine(now.date(), ORGANIZATION_SYNC_TIME)
+    if now < due or Task.objects.filter(command="sync_organizations", created_at__gte=due).exists():
         return
-    create_task(command=command, created_by=None, timeout_minutes=5)
-    logger.info("Scheduled %s queued", command)
+    create_task(command="sync_organizations", created_by=None, timeout_minutes=5)
+    logger.info("Scheduled sync_organizations queued")
 
 
 class Command(BaseCommand):
@@ -86,13 +89,10 @@ class Command(BaseCommand):
 
         logger.info("DB worker started, monitoring for tasks...")
 
-        scheduler = schedule.Scheduler()
-        scheduler.every().day.at(ORGANIZATION_SYNC_TIME).do(enqueue_scheduled_task, "sync_organizations")
-
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
-            scheduler.run_pending()
+            enqueue_due_organization_sync(timezone.now())
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
