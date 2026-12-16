@@ -1,4 +1,3 @@
-import datetime as dt
 import json
 import logging
 import signal
@@ -11,14 +10,13 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from wies.core.management.schedule import Scheduler
 from wies.core.models import Task
 from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task, mark_expired_tasks_as_failed
 
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_TIMEOUT_SECONDS = 300
-
-ORGANIZATION_SYNC_TIME = dt.time(2, 21, tzinfo=dt.UTC)
 
 
 def make_health_handler(command_instance):
@@ -44,19 +42,13 @@ def make_health_handler(command_instance):
     return HealthHandler
 
 
-def next_organization_sync(now: dt.datetime) -> dt.datetime:
-    """Today's sync time, or tomorrow's once today's has passed."""
-    due = dt.datetime.combine(now.date(), ORGANIZATION_SYNC_TIME)
-    return due if now < due else due + dt.timedelta(days=1)
-
-
-def enqueue_organization_sync() -> None:
-    """Queue the scheduled organization sync, unless one is already pending or running."""
-    if has_active_task("sync_organizations"):
-        logger.info("Scheduled sync_organizations skipped: a sync is already active")
+def enqueue_scheduled_task(command: str, timeout_minutes: int) -> None:
+    """Queue a scheduled task, unless one for the same command is already pending or running."""
+    if has_active_task(command):
+        logger.info("Scheduled %s skipped: one is already active", command)
         return
-    create_task(command="sync_organizations", created_by=None, timeout_minutes=5)
-    logger.info("Scheduled sync_organizations queued")
+    create_task(command=command, created_by=None, timeout_minutes=timeout_minutes)
+    logger.info("Scheduled %s queued", command)
 
 
 class Command(BaseCommand):
@@ -90,21 +82,18 @@ class Command(BaseCommand):
         logger.info("Health check server started on port 8080")
 
         logger.info("DB worker started, monitoring for tasks...")
-        next_sync = next_organization_sync(timezone.now())
+        scheduler = Scheduler.for_commands(TASK_COMMANDS, timezone.now())
 
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
 
-            now = timezone.now()
-            if now >= next_sync:
-                # Advance first: a failing enqueue must neither retry every
-                # second nor take the worker down with it.
-                next_sync = next_organization_sync(now)
+            for command in scheduler.due(timezone.now()):
                 try:
-                    enqueue_organization_sync()
+                    enqueue_scheduled_task(command, scheduler.schedules[command].timeout_minutes)
                 except Exception:
-                    logger.exception("Scheduled sync_organizations could not be queued")
+                    # A failing enqueue must not take the worker down with it.
+                    logger.exception("Scheduled %s could not be queued", command)
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()

@@ -2,10 +2,12 @@
 
 from dataclasses import asdict
 
+from wies.core.management.schedule import daily
 from wies.core.management.task import TaskCommand
 from wies.core.services.organizations import sync_organizations
 
 
+@daily(hour=2, minute=21)
 class Command(TaskCommand):
     help = "Sync organizations from organisaties.overheid.nl"
     task_label = "Organisaties synchroniseren"

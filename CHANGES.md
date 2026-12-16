@@ -6,7 +6,6 @@ This files lists the changes during the lifetime of this project.
 
 - 921: rows of one project-id with different opdracht details (name, description, business manager, opdrachtgever 1) no longer skip the project: the first row that fills in a detail decides it, and the downloadable file marks the differing rows in a "Waarschuwing" column
 - 915: upgrade NLDD design system from 0.32.1 to 0.33.0
-- TBD: the organizations are synced with organisaties.overheid.nl every night, no longer only by hand from the staff page
 - 924: the organizations are synced with organisaties.overheid.nl every night, no longer only by hand from the staff page
 - 924: (add env vars) a failing background task (such as the organization sync) is recorded as an error event and posted to Mattermost, like an error in the web app; set `MATTERMOST_TOKEN`, `MATTERMOST_WIES_OPS_CHANNEL_URL` and `SITE_BASE_URL` on the worker in ZAD
 - 892: (internal) PR preview deployments and their images are removed on close, also for a PR with a merge conflict, and a daily job removes any that remain
