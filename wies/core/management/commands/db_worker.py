@@ -10,6 +10,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from wies.core.management.schedule import scheduler
 from wies.core.models import Task
 from wies.core.services.tasks import TASK_COMMANDS, mark_expired_tasks_as_failed
 
@@ -76,6 +77,8 @@ class Command(BaseCommand):
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
+
+            scheduler.run()
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
