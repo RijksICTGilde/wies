@@ -743,6 +743,8 @@ def _sync_imported_assignments(
 
     claims = _claim_assignments(groups, services)
     kept_services, claimed = _left_by_skipped(skipped, services)
+    in_file = {row.placement_id for rows in groups.values() for row in rows}
+    leaving_taken = _taken_leaving(services, in_file, kept_services)
     for key, rows in groups.items():
         if key[0] == "wies":
             # Wies keeps the opdracht: only its OTYS team members follow the file.
@@ -763,6 +765,7 @@ def _sync_imported_assignments(
                 service = Service.objects.create(
                     assignment=assignment,
                     skill=skill,
+                    description=leaving_taken.pop((assignment.id, colleague.id), "") if colleague else "",
                     source=IMPORT_SOURCE,
                     source_id=row.placement_id,
                     **service_period,
@@ -826,7 +829,7 @@ def _sync_opdracht(creator, rows: list[_Row], assignment: Assignment | None, col
     specs = [
         (AssignmentEditables, spec, assignment)
         for spec in (
-            *_unchanged_in_wies(assignment),
+            *_texts_from_upload(assignment, fields),
             AssignmentEditables.period,
             AssignmentEditables.owner,
             AssignmentEditables.organizations,
@@ -852,17 +855,33 @@ def _left_by_skipped(skipped: list[list[_Row]], services: dict[str, Service]) ->
     return service_ids, assignment_ids
 
 
-def _unchanged_in_wies(assignment: Assignment) -> list:
-    """Name and description follow the upload until a consultant changes them in Wies:
-    a text that still equals what the last upload gave is the upload's to update."""
+def _texts_from_upload(assignment: Assignment, fields: dict) -> list:
+    """Name and description follow the upload until a consultant changes them in Wies.
+    A text that changes in OTYS wins again: that is how a BM corrects it."""
     return [
         spec
-        for spec, shown, given in (
-            (AssignmentEditables.name, assignment.name, assignment.source_name),
-            (AssignmentEditables.extra_info, assignment.extra_info, assignment.source_description),
+        for spec, shown, given, incoming in (
+            (AssignmentEditables.name, assignment.name, assignment.source_name, fields["name"]),
+            (
+                AssignmentEditables.extra_info,
+                assignment.extra_info,
+                assignment.source_description,
+                fields["extra_info"],
+            ),
         )
-        if shown == given
+        if shown == given or incoming != given
     ]
+
+
+def _taken_leaving(services: dict[str, Service], in_file: set[str], kept: set[int]) -> dict[tuple[int, int], str]:
+    """Taken on the services this upload drops, by opdracht and colleague: a consultant
+    back on the same opdracht under a new plaatsing-id keeps what they wrote."""
+    return {
+        (service.assignment_id, placement.colleague_id): service.description
+        for service in services.values()
+        if service.description and service.source_id not in in_file and service.id not in kept
+        for placement in service.placements.all()
+    }
 
 
 def _remember_source_texts(assignment: Assignment, fields: dict) -> None:
@@ -923,8 +942,13 @@ def _sync_service(
             ServiceEditables.specific_end_date,
         )
     ]
-    changed |= save_edit_specs(request, service_specs, {"skill": skill, **service_period}, user=creator)
     placement = next(iter(service.placements.all()), None)
+    if colleague != (placement.colleague if placement else None):
+        # Taken are the consultant's own words: they leave with them, not pass to who follows.
+        service_specs.append((ServiceEditables, ServiceEditables.description, service))
+    changed |= save_edit_specs(
+        request, service_specs, {"skill": skill, "description": "", **service_period}, user=creator
+    )
     if colleague is None:
         if placement is not None:
             placement.delete()

@@ -411,19 +411,50 @@ class SyncTest(ImportTestCase):
         assert self.snapshot() == before
         assert Assignment.objects.get().name == "Nieuw"
 
-    def test_an_edit_in_wies_outlives_a_change_in_otys(self):
+    def test_edits_in_wies_outlive_an_unchanged_upload(self):
         self.run_import(_csv({}))
-        Assignment.objects.update(extra_info="Aangevuld door de consultant")
+        Assignment.objects.update(name="Wies 2.0", extra_info="Aangevuld door de consultant")
 
-        result = self.run_import(
-            _csv({"Opdracht - naam": "Nieuwe naam", PROJECT_ID: "Wies", "Opdracht - omschrijving": "Anders"})
-        )
+        result = self.run_import(_csv({PROJECT_ID: "Wies"}))
 
         assert result["success"] is True, result["errors"]
         assignment = Assignment.objects.get()
-        assert assignment.extra_info == "Aangevuld door de consultant"
-        assert assignment.name == "Nieuwe naam", "the name was not changed in Wies, so it follows OTYS"
-        assert (assignment.source_name, assignment.source_description) == ("Nieuwe naam", "Anders")
+        assert (assignment.name, assignment.extra_info) == ("Wies 2.0", "Aangevuld door de consultant")
+
+    def test_only_the_text_changed_in_wies_stays(self):
+        self.run_import(_csv({}))
+        Assignment.objects.update(extra_info="Aangevuld door de consultant")
+
+        self.run_import(_csv({"Opdracht - naam": "Nieuwe naam", PROJECT_ID: "Wies"}))
+
+        assignment = Assignment.objects.get()
+        assert (assignment.name, assignment.extra_info) == ("Nieuwe naam", "Aangevuld door de consultant")
+        assert (assignment.source_name, assignment.source_description) == ("Nieuwe naam", "Consultantportaal")
+
+    def test_a_change_in_otys_wins_over_an_edit_in_wies(self):
+        """So a Business Manager corrects a text in OTYS, where they keep the opdracht."""
+        self.run_import(_csv({}))
+        Assignment.objects.update(name="Fout", extra_info="Ook fout")
+
+        self.run_import(_csv({PROJECT_ID: "Wies", "Opdracht - omschrijving": "Verbeterd"}))
+
+        assignment = Assignment.objects.get()
+        assert (assignment.name, assignment.extra_info) == ("Fout", "Verbeterd")
+
+    def test_an_empty_cell_clears_an_unchanged_description(self):
+        self.run_import(_csv({}))
+
+        self.run_import(_csv({"Opdracht - omschrijving": ""}))
+
+        assert Assignment.objects.get().extra_info == ""
+
+    def test_a_description_filled_in_wies_outlives_an_empty_cell(self):
+        self.run_import(_csv({"Opdracht - omschrijving": ""}))
+        Assignment.objects.update(extra_info="Door de consultant")
+
+        self.run_import(_csv({"Opdracht - omschrijving": ""}))
+
+        assert Assignment.objects.get().extra_info == "Door de consultant"
 
     def test_a_text_set_back_to_what_otys_gives_follows_otys_again(self):
         self.run_import(_csv({}))
@@ -486,6 +517,48 @@ class SyncTest(ImportTestCase):
         assert placement.service.assignment.name == "A"
         assert list(Assignment.objects.values_list("name", flat=True)) == ["A"]
 
+    def test_taken_stay_with_the_same_consultant(self):
+        self.run_import(_csv({}))
+        Service.objects.update(description="Mijn taken")
+
+        self.run_import(_csv({}))
+
+        assert Service.objects.get().description == "Mijn taken"
+
+    def test_taken_leave_with_the_consultant(self):
+        """Not on to whoever follows on the plaatsing-id: they are the consultant's own words."""
+        self.run_import(_csv({}))
+        Service.objects.update(description="Taken van Carl")
+
+        self.run_import(_csv({"Consultant - email": "dina@rijksoverheid.nl", "Consultant - Voornaam": "Dina"}))
+
+        assert Service.objects.get().description == ""
+
+    def test_taken_leave_when_the_plaatsing_becomes_an_aanvraag(self):
+        self.run_import(_csv({}))
+        Service.objects.update(description="Taken van Carl")
+
+        self.run_import(_csv(NO_CONSULTANT))
+
+        assert Service.objects.get().description == ""
+
+    def test_taken_follow_the_consultant_to_a_new_plaatsing_id(self):
+        self.run_import(_csv({PLACEMENT_ID: "A"}))
+        Service.objects.update(description="Mijn taken")
+
+        self.run_import(_csv({PLACEMENT_ID: "B"}))
+
+        service = Service.objects.get()
+        assert (service.source_id, service.description) == ("B", "Mijn taken")
+
+    def test_taken_of_a_dropped_plaatsing_go_to_no_one_else(self):
+        self.run_import(_csv({PLACEMENT_ID: "A"}))
+        Service.objects.update(description="Taken van Carl")
+
+        self.run_import(_csv({PLACEMENT_ID: "B", "Consultant - email": "dina@rijksoverheid.nl"}))
+
+        assert Service.objects.get().description == ""
+
     def test_open_request_gets_a_consultant_and_back(self):
         self.run_import(_csv(NO_CONSULTANT))
         service = Service.objects.get()
@@ -539,6 +612,59 @@ class SyncTest(ImportTestCase):
 
         assert not has_permission(Verb.UPDATE, assignment, owner)
         assert not has_permission(Verb.UPDATE, assignment, self.creator)
+
+
+class EditImportedOpdrachtTest(ImportTestCase):
+    """Through the edit views: the placed consultant keeps their own texts up on an
+    opdracht from OTYS, the Business Manager changes it in OTYS."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_import(_csv({}))
+        self.assignment = Assignment.objects.get()
+        self.placement = Placement.objects.get()
+        self.consultant = self.placement.colleague.user
+
+    def _edit_opdracht(self, user, data):
+        self.client.force_login(user)
+        return self.client.post(reverse("assignment-edit", args=[self.assignment.public_id]), data)
+
+    def test_consultant_changes_name_and_description(self):
+        response = self._edit_opdracht(self.consultant, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
+
+        assert response.status_code == 204
+        self.assignment.refresh_from_db()
+        assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Eigen woorden")
+
+    def test_business_manager_is_refused(self):
+        response = self._edit_opdracht(self.creator, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
+
+        assert response.status_code == 403
+        self.assignment.refresh_from_db()
+        assert self.assignment.name == "Wies"
+
+    def test_saving_only_the_name_leaves_the_description_to_the_upload(self):
+        self._edit_opdracht(self.consultant, {"name": "Wies 2.0", "extra_info": "Consultantportaal"})
+
+        self.run_import(_csv({PROJECT_ID: "Wies", "Opdracht - omschrijving": "Nieuw uit OTYS"}))
+
+        self.assignment.refresh_from_db()
+        assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Nieuw uit OTYS")
+
+    def test_consultant_saves_only_the_taken(self):
+        other_skill = Skill.objects.create(name="Architect")
+        self.client.force_login(self.consultant)
+
+        response = self.client.post(
+            reverse("placement-edit", args=[self.placement.public_id]) + "?veld=skill",
+            {"description": "Mijn taken", "skill": str(other_skill.public_id), "hours_per_week": "40"},
+        )
+
+        assert response.status_code == 204
+        service = Service.objects.get()
+        assert service.description == "Mijn taken"
+        assert service.skill.name == "Developer"
+        assert service.hours_per_week is None
 
 
 class UserTest(ImportTestCase):
