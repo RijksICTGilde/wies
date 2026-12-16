@@ -417,14 +417,14 @@ ASSIGNMENT_IMPORT_PERMISSIONS = [
     "rijksauth.add_user",
 ]
 
-# The session key holding the last import's file with its errors (header and rows), for the download.
+# The session key holding the last import's file with its errors and warnings (header and rows), for the download.
 _IMPORT_ERRORS_SESSION_KEY = "assignment_import_errors"
 
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def _import_error_workbook(fieldnames: list[str], rows: list[dict[str, str]]) -> bytes:
-    """The uploaded sheet back, in its own columns, plus the error column.
+    """The uploaded sheet back, in its own columns, plus the error and warning columns.
 
     Every cell is written as the text the import read, so a re-upload reads the same values."""
     workbook = Workbook()
@@ -474,14 +474,14 @@ def assignment_import(request):
 
 @permission_required(ASSIGNMENT_IMPORT_PERMISSIONS, raise_exception=True)
 def assignment_import_errors(request):
-    """The file of the last import in this session, each skipped row saying why, as Excel."""
+    """The file of the last import in this session, each skipped or warned row saying why, as Excel."""
     stored = request.session.get(_IMPORT_ERRORS_SESSION_KEY)
     if stored is None:
         raise Http404
     response = HttpResponse(
         _import_error_workbook(stored["fieldnames"], stored["rows"]), content_type=XLSX_CONTENT_TYPE
     )
-    response["Content-Disposition"] = 'attachment; filename="opdracht_import_fouten.xlsx"'
+    response["Content-Disposition"] = 'attachment; filename="opdracht_import_meldingen.xlsx"'
     return response
 
 

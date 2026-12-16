@@ -111,9 +111,11 @@
         andere rij dezelfde opdrachtnaam heeft. Binnen een project hoef je de
         opdrachtgegevens (naam, omschrijving, business manager, opdrachtgevers)
         maar op één rij in te vullen; op de andere rijen mogen ze leeg blijven
-        (zie <em>Wies</em> in het voorbeeld). Vul je een gegeven op meer rijen
-        in, dan moet het overal hetzelfde zijn, anders slaat Wies het project
-        over. Datums mogen per rij verschillen: zie hieronder.
+        (zie <em>Wies</em> in het voorbeeld). Verschilt een gegeven tussen
+        rijen, dan gebruikt Wies dat van de eerste rij die het invult. In je
+        bestand met de meldingen staat het verschil dan in de kolom
+        <code>Waarschuwing</code>. Datums mogen per rij verschillen: zie
+        hieronder.
       </li>
       <li>
         <strong>Een rol zonder consultant wordt een aanvraag.</strong> Vul je
@@ -448,13 +450,13 @@
         opdrachten wel. Wies meldt per rij wat er mis is, en je kunt je bestand
         terug downloaden met een extra kolom <code>Fout</code>: daarin staat bij
         elke overgeslagen rij waarom. De rijnummers in de meldingen kloppen met
-        dat bestand. Verbeter de rijen, haal de kolom <code>Fout</code> weer weg
-        (of laat hem staan: Wies negeert hem) en upload het volledige bestand
-        opnieuw. Zolang een opdracht een fout bevat, blijft hij in Wies zoals de
-        vorige upload hem achterliet; een nieuwe opdracht komt er dan nog niet
-        in. Heeft elke opdracht in het bestand een fout, of staan er geen
-        opdrachten in, dan verandert Wies niets: de vorige import blijft dan
-        staan.
+        dat bestand. Verbeter de rijen, haal de kolommen <code>Fout</code> en
+        <code>Waarschuwing</code> weer weg (of laat ze staan: Wies negeert ze)
+        en upload het volledige bestand opnieuw. Zolang een opdracht een fout
+        bevat, blijft hij in Wies zoals de vorige upload hem achterliet; een
+        nieuwe opdracht komt er dan nog niet in. Heeft elke opdracht in het
+        bestand een fout, of staan er geen opdrachten in, dan verandert Wies
+        niets: de vorige import blijft dan staan.
       </li>
     </ul>
     <p>Vragen? Neem contact op met het Wies-team.</p>
