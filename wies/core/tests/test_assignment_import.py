@@ -34,6 +34,7 @@ from wies.core.services.placements import (
     ASSIGNMENT_IMPORT_COLUMNS,
     ERROR_COLUMN,
     IMPORT_SOURCE,
+    WARNING_COLUMN,
     create_assignments_from_xlsx,
 )
 from wies.core.tests.role_helpers import make_business_manager_user
@@ -914,6 +915,17 @@ class ProjectTest(ImportTestCase):
         assert Assignment.objects.get().owner.email == "bea@rijksoverheid.nl"
         assert result["warnings"] == ["Rij 3: een andere 'Business manager' dan rij 2; die van rij 2 is gebruikt"]
 
+    def test_warnings_land_in_their_own_column(self):
+        result = self.run_import(
+            _csv({PROJECT_ID: "X"}, {PROJECT_ID: "X", "Business manager - email": "bert@rijksoverheid.nl"})
+        )
+
+        assert result["annotated_fieldnames"] == [*ASSIGNMENT_IMPORT_COLUMNS, WARNING_COLUMN]
+        assert [row[WARNING_COLUMN] for row in result["annotated_rows"]] == [
+            "",
+            "een andere 'Business manager' dan rij 2; die van rij 2 is gebruikt",
+        ]
+
     def test_a_skipped_project_gives_no_warnings(self):
         result = self.run_import(
             _csv(
@@ -1142,7 +1154,7 @@ class ImportViewTest(ImportTestCase):
             r'de opdrachten met een fout zijn overgeslagen\."[^>]*data-focus-on-load',
             content,
         )
-        assert "Download je bestand met de foutmeldingen (Excel)" in content
+        assert "Download je bestand met de meldingen (Excel)" in content
 
     def test_no_valid_opdracht_is_a_failed_import(self):
         content = self.upload(_csv({"Opdracht - startdatum": "nooit"})).content.decode()
@@ -1170,16 +1182,18 @@ class ImportViewTest(ImportTestCase):
         assert "nieuwe gebruiker" not in again
         assert "rolnaam" not in again
 
-    def test_differences_within_a_project_are_listed_below_the_banner(self):
+    def test_differences_within_a_project_point_to_the_download(self):
+        """The differences go in a column of the download, not in a list: a big file can have many."""
         content = self.upload(_csv({}, {"Opdracht - omschrijving": "Anders"})).content.decode()
 
         assert "Import geslaagd" in content
         assert "<strong>1</strong> verschil binnen een project (zie hieronder)" in content
         assert "<h2>Verschillen binnen een project</h2>" in content
-        assert (
-            "<li>Rij 3: een andere &#39;Opdracht - omschrijving&#39; dan rij 2; die van rij 2 is gebruikt</li>"
-            in content
-        )
+        assert reverse("assignment-import-errors") in content
+        download = self.client.get(reverse("assignment-import-errors"))
+        header, *rows = load_workbook(BytesIO(download.content)).active.iter_rows(values_only=True)
+        assert header == (*ASSIGNMENT_IMPORT_COLUMNS, WARNING_COLUMN)
+        assert rows[1][-1] == "een andere 'Opdracht - omschrijving' dan rij 2; die van rij 2 is gebruikt"
 
     def test_new_users_are_listed_below_the_banner(self):
         content = self.upload(_csv({})).content.decode()
@@ -1203,7 +1217,7 @@ class ImportViewTest(ImportTestCase):
 
         download = self.client.get(reverse("assignment-import-errors"))
         assert download["Content-Type"] == XLSX
-        assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_fouten.xlsx"'
+        assert download["Content-Disposition"] == 'attachment; filename="opdracht_import_meldingen.xlsx"'
         header, *rows = load_workbook(BytesIO(download.content)).active.iter_rows(values_only=True)
         assert header == (*ASSIGNMENT_IMPORT_COLUMNS, ERROR_COLUMN)
         rows = [dict(zip(header, row, strict=True)) for row in rows]

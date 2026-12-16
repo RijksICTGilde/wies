@@ -108,7 +108,7 @@ urlpatterns = [
     path("opdrachten/", RedirectView.as_view(pattern_name="assignment-list", query_string=True)),
     path("opdrachten/invoeren/", assignment_create_sheet, name="assignment-create-sheet"),
     path("opdrachten/importeren/", assignment_import, name="assignment-import"),
-    path("opdrachten/importeren/fouten.xlsx", assignment_import_errors, name="assignment-import-errors"),
+    path("opdrachten/importeren/meldingen.xlsx", assignment_import_errors, name="assignment-import-errors"),
     path("opdrachten/<uuid:public_id>/events/", assignment_events_partial, name="assignment-events-partial"),
     path("opdrachten/<uuid:public_id>/verwijderen/", assignment_delete, name="assignment-delete"),
     path(

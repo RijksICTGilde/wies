@@ -116,8 +116,9 @@ ASSIGNMENT_IMPORT_COLUMNS = (
     COL_COLLEAGUE_SUBORGANIZATION,
 )
 
-# The column the error download adds to each row it gives back.
+# The columns the download adds to each row it gives back; the import ignores them.
 ERROR_COLUMN = "Fout"
+WARNING_COLUMN = "Waarschuwing"
 
 # What the import writes: the OTYS source makes the opdrachten read-only in Wies
 # (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
@@ -362,8 +363,9 @@ def create_assignments_from_xlsx(creator, file, request=None):
     across uploads; the plaatsing-id matches rows: known ids update, new ones are
     created, missing ones are deleted (with their opdracht once empty).
 
-    An opdracht with a faulty row is skipped as a whole; ``annotated_rows`` then
-    holds the full file with an ``ERROR_COLUMN`` for download. A file with no valid
+    An opdracht with a faulty row is skipped as a whole. When a row has an error or
+    a warning, ``annotated_rows`` holds the full file with an ``ERROR_COLUMN`` and a
+    ``WARNING_COLUMN`` (each only when used) for download. A file with no valid
     opdracht changes nothing (``imported: False``), so an earlier import is never
     wiped. ``new_users`` lists accounts the import created.
     """
@@ -409,18 +411,22 @@ def create_assignments_from_xlsx(creator, file, request=None):
             errors.extend((row.number, f"Rij {row.number}: {error}") for error in row.errors)
             reasons[row.number] = "; ".join(row.errors) or f"opdracht overgeslagen: fout in rij {first_faulty}"
     errors = [message for _, message in sorted(errors, key=lambda error: error[0])]
-    warnings = [
-        message for _, message in sorted(w for rows in valid_groups.values() for w in _differing_opdracht_details(rows))
-    ]
-    annotated_rows = (
-        [{**raw, ERROR_COLUMN: reasons.get(number, "")} for number, raw in enumerate(raw_rows, start=2)]
-        if reasons
-        else []
-    )
+    differences = sorted(w for rows in valid_groups.values() for w in _differing_opdracht_details(rows))
+    warnings = [f"Rij {number}: {message}" for number, message in differences]
+    cautions: dict[int, list[str]] = {}  # row number → what the warning column says
+    for number, message in differences:
+        cautions.setdefault(number, []).append(message)
+    added = {ERROR_COLUMN: reasons, WARNING_COLUMN: {n: "; ".join(m) for n, m in cautions.items()}}
+    added = {column: by_row for column, by_row in added.items() if by_row}
     annotated = {
-        "annotated_rows": annotated_rows,
-        # A file downloaded from an earlier import may still carry the error column: replace it, don't add a second.
-        "annotated_fieldnames": [*(name for name in fieldnames if name != ERROR_COLUMN), ERROR_COLUMN],
+        "annotated_rows": [
+            {**raw, **{column: by_row.get(number, "") for column, by_row in added.items()}}
+            for number, raw in enumerate(raw_rows, start=2)
+        ]
+        if added
+        else [],
+        # A file downloaded from an earlier import may still carry these columns: replace them, don't add a second.
+        "annotated_fieldnames": [*(name for name in fieldnames if name not in (ERROR_COLUMN, WARNING_COLUMN)), *added],
     }
     if not valid_groups:
         return {"success": False, "imported": False, "errors": errors, **annotated}
@@ -505,8 +511,9 @@ def _differing_opdracht_details(rows: list[_Row]) -> list[tuple[int, str]]:
             if first is None:
                 first = row
             elif current != detail(first):
-                message = f"een andere '{label}' dan rij {first.number}; die van rij {first.number} is gebruikt"
-                warnings.append((row.number, f"Rij {row.number}: {message}"))
+                warnings.append(
+                    (row.number, f"een andere '{label}' dan rij {first.number}; die van rij {first.number} is gebruikt")
+                )
     return warnings
 
 

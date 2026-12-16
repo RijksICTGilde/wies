@@ -104,7 +104,7 @@
           {% else %}
             Geen enkele opdracht kon worden geïmporteerd: {{ errors_found|lower }}. Er is niets gewijzigd.
           {% endif %}
-          <a href="{{ url('assignment-import-errors') }}">Download je bestand met de foutmeldingen (Excel)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
+          <a href="{{ url('assignment-import-errors') }}">Download je bestand met de meldingen (Excel)</a>: elke overgeslagen rij zegt in de kolom 'Fout' wat er mis is. Verbeter die rijen en upload het volledige bestand opnieuw.
         </p>
       {% elif file_errors %}
         {# The message itself sits at the field; repeated here, a screen reader reads it twice. #}
@@ -123,11 +123,9 @@
       <nldd-rich-text>
       <h2>Verschillen binnen een project</h2>
       <p>
-        Deze rijen hebben hetzelfde project-id, maar andere opdrachtgegevens. Wies heeft de gegevens van de eerste rij gebruikt. Klopt dat niet? Pas het bestand aan en upload het opnieuw.
+        Sommige rijen hebben hetzelfde project-id, maar andere opdrachtgegevens. Wies heeft de gegevens van de eerste rij gebruikt.
+        <a href="{{ url('assignment-import-errors') }}">Download je bestand met de meldingen (Excel)</a>: bij die rijen staat in de kolom 'Waarschuwing' welk gegeven verschilt. Klopt het niet? Pas het bestand aan en upload het opnieuw.
       </p>
-      <ul>
-        {% for warning in result.warnings %}<li>{{ warning }}</li>{% endfor %}
-      </ul>
       </nldd-rich-text>
     {% endif %}
     {% if result and result.new_users %}
