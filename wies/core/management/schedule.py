@@ -104,9 +104,10 @@ class Scheduler:
     def run(self, now: dt.datetime | None = None) -> None:
         """Queue every command due in a minute since the previous call.
 
-        The first call only starts the clock. A task runs inside the worker
-        loop, so a long one can stall the ticks past a scheduled minute;
-        walking each minute catches that up.
+        The first call registers the schedules and records the current minute,
+        without queueing anything. Every minute is checked, not just the
+        current one: the worker runs tasks in the same loop, so a long-running
+        task can delay this call past a scheduled minute.
         """
         until = self._minute(now or timezone.now())
         if self._checked is None:
