@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from wies.core.models import Task
-from wies.core.services.tasks import TASK_COMMANDS, create_task, mark_expired_tasks_as_failed
+from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task, mark_expired_tasks_as_failed
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +44,16 @@ def make_health_handler(command_instance):
     return HealthHandler
 
 
-def enqueue_due_organization_sync(now: dt.datetime) -> None:
-    """Queue today's organization sync once it is due and no sync task was created since.
-
-    The Task table is the memory: a worker that was down at the sync time
-    catches up when it starts, and a manual sync after that time counts too.
-    """
+def next_organization_sync(now: dt.datetime) -> dt.datetime:
+    """Today's sync time, or tomorrow's once today's has passed."""
     due = dt.datetime.combine(now.date(), ORGANIZATION_SYNC_TIME)
-    if now < due or Task.objects.filter(command="sync_organizations", created_at__gte=due).exists():
+    return due if now < due else due + dt.timedelta(days=1)
+
+
+def enqueue_organization_sync() -> None:
+    """Queue the scheduled organization sync, unless one is already pending or running."""
+    if has_active_task("sync_organizations"):
+        logger.info("Scheduled sync_organizations skipped: a sync is already active")
         return
     create_task(command="sync_organizations", created_by=None, timeout_minutes=5)
     logger.info("Scheduled sync_organizations queued")
@@ -88,11 +90,16 @@ class Command(BaseCommand):
         logger.info("Health check server started on port 8080")
 
         logger.info("DB worker started, monitoring for tasks...")
+        next_sync = next_organization_sync(timezone.now())
 
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
-            enqueue_due_organization_sync(timezone.now())
+
+            now = timezone.now()
+            if now >= next_sync:
+                enqueue_organization_sync()
+                next_sync = next_organization_sync(now)
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
