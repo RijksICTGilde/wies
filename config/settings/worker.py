@@ -25,6 +25,12 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
         },
+        # Task failures become ErrorEvent rows and a Mattermost post, as in
+        # production. See wies/core/monitoring/.
+        "error_reporting": {
+            "class": "wies.core.monitoring.ErrorReportingHandler",
+            "level": "ERROR",
+        },
     },
     "root": {
         "handlers": ["console"],
@@ -33,6 +39,11 @@ LOGGING = {
     "loggers": {
         "django": {
             "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "wies": {
+            "handlers": ["console", "error_reporting"],
             "level": "INFO",
             "propagate": False,
         },

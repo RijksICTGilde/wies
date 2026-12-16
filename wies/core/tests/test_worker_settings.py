@@ -37,3 +37,24 @@ class WorkerSettingsSmokeTest(SimpleTestCase):
             f"django.setup() failed under config.settings.worker without OIDC env.\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
+
+    def test_task_failures_are_reported(self):
+        # Task failures log under "wies"; without the handler they never reach
+        # ErrorEvent or Mattermost.
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import django; django.setup(); from django.conf import settings; "
+                    "print(settings.LOGGING['loggers']['wies']['handlers'])"
+                ),
+            ],
+            cwd=REPO_ROOT,
+            env=MINIMAL_ENV,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert "error_reporting" in result.stdout, result.stderr
