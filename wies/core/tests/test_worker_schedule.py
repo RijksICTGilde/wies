@@ -4,9 +4,8 @@ from unittest.mock import patch
 import pytest
 from django.test import SimpleTestCase, TestCase
 
-from wies.core.management.schedule import Cron, Scheduler
+from wies.core.management.schedule import Cron, Scheduled, Scheduler, discover, scheduler
 from wies.core.models import Task
-from wies.core.services.tasks import TASK_COMMANDS
 
 # A Wednesday.
 WEDNESDAY = dt.datetime(2026, 12, 16, 2, 21, tzinfo=dt.UTC)
@@ -63,7 +62,9 @@ class CronTest(SimpleTestCase):
 
 class SchedulerTest(TestCase):
     def setUp(self):
-        self.scheduler = Scheduler({"sync_organizations": Cron("21 2 * * *")}, now=at(minute=0))
+        self.scheduler = Scheduler()
+        self.scheduler.add("sync_organizations", Cron("21 2 * * *"), timeout_minutes=5)
+        self.scheduler.run(at(minute=0))  # starts the clock
 
     def test_nothing_before_the_time(self):
         self.scheduler.run(at(minute=20, second=59))
@@ -77,6 +78,13 @@ class SchedulerTest(TestCase):
         assert task.command == "sync_organizations"
         assert task.status == "pending"
         assert task.created_by is None
+
+    def test_queues_with_the_timeout_of_the_schedule(self):
+        self.scheduler.add("startpage_publish", Cron("21 2 * * *"), timeout_minutes=15)
+
+        self.scheduler.run(at(minute=21))
+
+        assert Task.objects.get(command="startpage_publish").timeout_minutes == 15
 
     def test_queues_once_per_scheduled_minute(self):
         self.scheduler.run(at(minute=21))
@@ -92,7 +100,9 @@ class SchedulerTest(TestCase):
         assert Task.objects.count() == 1
 
     def test_not_at_the_minute_the_worker_starts(self):
-        scheduler = Scheduler({"sync_organizations": Cron("21 2 * * *")}, now=at(minute=21, second=10))
+        scheduler = Scheduler()
+        scheduler.add("sync_organizations", Cron("21 2 * * *"), timeout_minutes=5)
+        scheduler.run(at(minute=21, second=10))
         scheduler.run(at(minute=21, second=40))
 
         assert not Task.objects.exists()
@@ -114,5 +124,9 @@ class SchedulerTest(TestCase):
 
         assert create.call_count == 1
 
-    def test_collects_the_schedules_commands_declare(self):
-        assert Scheduler.for_commands(TASK_COMMANDS).schedules == {"sync_organizations": Cron("21 2 * * *")}
+
+class ScheduleDecoratorTest(SimpleTestCase):
+    def test_the_organization_sync_is_scheduled(self):
+        discover()
+
+        assert scheduler.schedules["sync_organizations"] == Scheduled(Cron("21 2 * * *"), 5)

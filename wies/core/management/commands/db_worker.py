@@ -10,7 +10,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from wies.core.management.schedule import Scheduler
+from wies.core.management.schedule import scheduler
 from wies.core.models import Task
 from wies.core.services.tasks import TASK_COMMANDS, mark_expired_tasks_as_failed
 
@@ -73,7 +73,6 @@ class Command(BaseCommand):
         logger.info("Health check server started on port 8080")
 
         logger.info("DB worker started, monitoring for tasks...")
-        scheduler = Scheduler.for_commands(TASK_COMMANDS)
 
         while not self.shutdown:
             time.sleep(1)

@@ -5,16 +5,13 @@ skipped, not caught up.
 """
 
 import datetime as dt
+import importlib
 import logging
-from typing import TYPE_CHECKING
+from typing import NamedTuple
 
-from django.core import management
 from django.utils import timezone
 
-from wies.core.services.tasks import create_task, has_active_task
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task
 
 logger = logging.getLogger(__name__)
 
@@ -86,53 +83,49 @@ class Cron:
         return f"Cron({self.expression!r})"
 
 
-def schedule(expression: str):
-    """Class decorator: have db_worker queue this TaskCommand on a cron schedule (UTC)."""
-    cron = Cron(expression)
-
-    def decorator(cls):
-        cls.schedule = cron
-        return cls
-
-    return decorator
+class Scheduled(NamedTuple):
+    cron: Cron
+    timeout_minutes: int
 
 
 class Scheduler:
-    """Queues the scheduled TaskCommands that are due; call :meth:`run` on every worker tick."""
+    """Queues the scheduled TaskCommands that are due; call :meth:`run` on every worker tick.
 
-    def __init__(self, schedules: dict[str, Cron], now: dt.datetime | None = None):
-        self.schedules = schedules
-        self._checked = self._minute(now or timezone.now())
+    Assumes a single worker: two would both queue the same run.
+    """
 
-    @classmethod
-    def for_commands(cls, commands: Iterable[str]) -> Scheduler:
-        """Collect the schedules the given TaskCommands declare with ``@schedule``."""
-        schedules = {}
-        for command in commands:
-            cron = management.load_command_class("wies.core", command).schedule
-            if cron is not None:
-                schedules[command] = cron
-        return cls(schedules)
+    def __init__(self):
+        self.schedules: dict[str, Scheduled] = {}
+        self._checked: dt.datetime | None = None
+
+    def add(self, command: str, cron: Cron, timeout_minutes: int) -> None:
+        self.schedules[command] = Scheduled(cron, timeout_minutes)
 
     def run(self, now: dt.datetime | None = None) -> None:
-        """Queue every command due in a minute since the last call.
+        """Queue every command due in a minute since the previous call.
 
-        A task runs inside the worker loop, so a long one can stall the ticks
-        past a scheduled minute; walking each minute catches that up.
+        The first call only starts the clock. A task runs inside the worker
+        loop, so a long one can stall the ticks past a scheduled minute;
+        walking each minute catches that up.
         """
         until = self._minute(now or timezone.now())
+        if self._checked is None:
+            discover()
+            self._checked = until
+            return
         while self._checked < until:
             self._checked += dt.timedelta(minutes=1)
-            for command, cron in self.schedules.items():
-                if cron.matches(self._checked):
-                    self._enqueue(command)
+            for command, scheduled in self.schedules.items():
+                if scheduled.cron.matches(self._checked):
+                    self._enqueue(command, scheduled.timeout_minutes)
 
-    def _enqueue(self, command: str) -> None:
+    @staticmethod
+    def _enqueue(command: str, timeout_minutes: int) -> None:
         try:
             if has_active_task(command):
                 logger.info("Scheduled %s skipped: one is already active", command)
                 return
-            create_task(command=command, created_by=None, timeout_minutes=5)
+            create_task(command=command, created_by=None, timeout_minutes=timeout_minutes)
             logger.info("Scheduled %s queued", command)
         except Exception:
             # A failing enqueue must not take the worker down with it.
@@ -141,3 +134,27 @@ class Scheduler:
     @staticmethod
     def _minute(moment: dt.datetime) -> dt.datetime:
         return moment.replace(second=0, microsecond=0)
+
+
+scheduler = Scheduler()
+
+
+def schedule(expression: str, *, timeout_minutes: int = 5):
+    """Class decorator: have db_worker queue this TaskCommand on a cron schedule (UTC)."""
+    cron = Cron(expression)
+
+    def decorator(cls):
+        # Django names a command after its module.
+        scheduler.add(cls.__module__.rsplit(".", 1)[-1], cron, timeout_minutes)
+        return cls
+
+    return decorator
+
+
+def discover() -> None:
+    """Import the task commands, so their ``@schedule`` decorators register.
+
+    The worker loads a command only when it runs one.
+    """
+    for command in TASK_COMMANDS:
+        importlib.import_module(f"wies.core.management.commands.{command}")

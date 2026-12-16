@@ -5,13 +5,9 @@ Lives outside ``commands/`` (so Django does not treat it as a runnable command).
 """
 
 import logging
-from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-
-if TYPE_CHECKING:
-    from wies.core.management.schedule import Cron
 
 
 def require_destructive_actions_enabled() -> None:
@@ -43,8 +39,6 @@ class TaskCommand(BaseCommand):
     """
 
     task_label: str = ""
-    # Set with the ``@schedule`` decorator to have db_worker queue the task itself.
-    schedule: Cron | None = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

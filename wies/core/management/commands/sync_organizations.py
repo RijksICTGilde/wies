@@ -7,7 +7,7 @@ from wies.core.management.task import TaskCommand
 from wies.core.services.organizations import sync_organizations
 
 
-@schedule("21 2 * * *")
+@schedule("21 2 * * *", timeout_minutes=5)
 class Command(TaskCommand):
     help = "Sync organizations from organisaties.overheid.nl"
     task_label = "Organisaties synchroniseren"
