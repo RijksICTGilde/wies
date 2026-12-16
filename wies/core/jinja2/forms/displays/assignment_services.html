@@ -14,7 +14,8 @@ profiel" with the actions.
 
 A row OTYS keeps (`external_source`, only on a Wies opdracht) is read-only even
 for a team editor, and the import updates it. It says where it is managed to
-whoever would otherwise edit it (`show_source_notes`) and on the viewer's own row. #}
+whoever would otherwise edit it (`show_source_notes`) and on the viewer's own row,
+as a lock with text among the row's meta items. #}
 {% if value %}
   <nldd-list appearance="box-tinted">
   {% for row in value %}
@@ -61,14 +62,17 @@ whoever would otherwise edit it (`show_source_notes`) and on the viewer's own ro
               </span>
             {% endif %}
             {% if row.shown_hours %}<span class="wies-team-row-meta__item"><nldd-icon icon="clock" size="16" aria-hidden="true"></nldd-icon>{{ row.shown_hours }} uur</span>{% endif %}
+            {# Describes the row (read-only here), not the person: a meta item like
+             the period, not a tag beside the role, and in front of the role so a
+             screen reader does not read the two as one trait. #}
+            {% if row_source_note %}
+              <span class="wies-team-row-meta__item"><nldd-icon icon="lock-closed" size="16" aria-hidden="true"></nldd-icon>Beheerd in {{ row.external_source }}</span>
+            {% endif %}
             {% if row.skill_name %}<nldd-tag size="sm" text="{{ row.skill_name }}"></nldd-tag>{% endif %}
             {# A visible non-active row carries a note; only an ended one also a
              label (see visibility_rules.LABELS). #}
             {% if row.period_label %}<nldd-tag size="sm" text="{{ row.period_label }}"></nldd-tag>{% endif %}
             {% if row.privacy_warning_text %}{{ privacy_chip(row.privacy_warning_text, size="sm") }}{% endif %}
-            {% if row_source_note %}
-              <nldd-tag size="sm" text="Beheerd in {{ row.external_source }}"></nldd-tag>
-            {% endif %}
           </span>
         </p>
       {% endif %}
@@ -120,7 +124,7 @@ whoever would otherwise edit it (`show_source_notes`) and on the viewer's own ro
             {% endif %}
             {% if row.shown_hours %}<span class="wies-team-row-meta__item"><nldd-icon icon="clock" size="16" aria-hidden="true"></nldd-icon>{{ row.shown_hours }} uur</span>{% endif %}
             {% if row_source_note %}
-              <nldd-tag size="sm" text="Beheerd in {{ row.external_source }}"></nldd-tag>
+              <span class="wies-team-row-meta__item"><nldd-icon icon="lock-closed" size="16" aria-hidden="true"></nldd-icon>Beheerd in {{ row.external_source }}</span>
             {% endif %}
           </span>
         </p>

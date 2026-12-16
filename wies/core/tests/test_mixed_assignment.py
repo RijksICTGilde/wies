@@ -277,7 +277,7 @@ class MixedPermissionTest(_MixedTeamCase):
         body = self.client.get(reverse("home"), {"opdracht": self.assignment.public_id}, headers=self.HX)
 
         self.assertContains(body, "Deels beheerd in OTYS")
-        self.assertContains(body, 'text="Beheerd in OTYS"', count=1)
+        self.assertContains(body, "</nldd-icon>Beheerd in OTYS", count=1)
         self.assertContains(
             body, reverse("assignment-member-delete", args=[self.assignment.public_id, self.wies_service.public_id])
         )
@@ -357,7 +357,7 @@ class SourceNotesTest(_MixedTeamCase):
         request = self._panel(self.bm, aanvraag=self.otys_request.public_id)
 
         assert "Deels beheerd in OTYS" in mixed
-        assert 'text="Beheerd in OTYS"' in mixed
+        assert "</nldd-icon>Beheerd in OTYS" in mixed
         assert "Wordt beheerd in OTYS" in otys
         assert "Wordt beheerd in OTYS. Wijzigen kan alleen daar." in request
 
@@ -375,4 +375,4 @@ class SourceNotesTest(_MixedTeamCase):
         body = self._panel(self.consultant_user, opdracht=self.assignment.public_id)
 
         assert "Deels beheerd in OTYS" not in body
-        assert body.count('text="Beheerd in OTYS"') == 1
+        assert body.count("</nldd-icon>Beheerd in OTYS") == 1
