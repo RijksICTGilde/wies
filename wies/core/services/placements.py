@@ -119,8 +119,8 @@ ASSIGNMENT_IMPORT_COLUMNS = (
 # The column the error download adds to each row it gives back.
 ERROR_COLUMN = "Fout"
 
-# What the import writes: the OTYS source lets the next upload find the opdrachten;
-# the plaatsing-id sits in
+# What the import writes: the OTYS source keeps the opdrachten out of a Business
+# Manager's hands in Wies (``WIES_SOURCED``) and lets the next upload find them; the plaatsing-id sits in
 # ``source_id`` of the service and its placement, the project-id in that of the
 # opdracht. The OTYS API sync (``sync_all_otys_iir_records``) is not scheduled, so
 # nothing else writes it; were it to run, its vacancy ids would share the
@@ -667,22 +667,17 @@ def _sync_imported_assignments(
                 # Not a field anyone sees or edits, so no event: only the next upload reads it.
                 assignment.source_id = project_id
                 assignment.save(update_fields=["source_id"])
-            # An empty cell keeps what Wies holds, so an edit made in Wies outlives the upload.
-            fields["start_date"] = start_date = start_date or assignment.start_date
-            fields["end_date"] = end_date = end_date or assignment.end_date
-            period = (start_date, end_date)
             specs = [
                 (AssignmentEditables, spec, assignment)
                 for spec in (
-                    AssignmentEditables.name,
-                    AssignmentEditables.extra_info,
+                    *_unchanged_in_wies(assignment),
                     AssignmentEditables.period,
                     AssignmentEditables.owner,
                     AssignmentEditables.organizations,
                 )
-                if spec is AssignmentEditables.period or fields[spec.name]
             ]
             counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
+            _remember_source_texts(assignment, fields)
         claimed.add(assignment.id)
 
         for row in rows:
@@ -749,12 +744,34 @@ def _left_by_skipped(skipped: list[list[_Row]], services: dict[str, Service]) ->
     return service_ids, assignment_ids
 
 
+def _unchanged_in_wies(assignment: Assignment) -> list:
+    """Name and description follow the upload until a consultant changes them in Wies:
+    a text that still equals what the last upload gave is the upload's to update."""
+    return [
+        spec
+        for spec, shown, given in (
+            (AssignmentEditables.name, assignment.name, assignment.source_name),
+            (AssignmentEditables.extra_info, assignment.extra_info, assignment.source_description),
+        )
+        if shown == given
+    ]
+
+
+def _remember_source_texts(assignment: Assignment, fields: dict) -> None:
+    """Not a field anyone sees, so no event: only the next upload reads it."""
+    if (assignment.source_name, assignment.source_description) != (fields["name"], fields["extra_info"]):
+        assignment.source_name, assignment.source_description = fields["name"], fields["extra_info"]
+        assignment.save(update_fields=["source_name", "source_description"])
+
+
 def _create_imported_assignment(creator, fields: dict, project_id: str, request) -> Assignment:
     assignment = Assignment.objects.create(
         source=IMPORT_SOURCE,
         source_id=project_id,
         name=fields["name"],
         extra_info=fields["extra_info"],
+        source_name=fields["name"],
+        source_description=fields["extra_info"],
         start_date=fields["start_date"],
         end_date=fields["end_date"],
         owner=fields["owner"],

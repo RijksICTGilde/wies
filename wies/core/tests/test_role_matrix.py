@@ -24,6 +24,7 @@ from wies.core.permission_engine import (
     PLACED,
     PLACED_ON_SERVICE,
     SELF,
+    WIES_SOURCED,
     Grant,
     Role,
     registered_rules,
@@ -160,15 +161,16 @@ class RoleMatrixShapeTest(SimpleTestCase):
     def test_every_opdracht_rule_names_the_same_audience(self):
         """The rules on a dienst, a plaatsing and the opdracht's own fields each
         name the opdracht rule's audience instead of borrowing it, so this pins
-        that they still agree."""
-        opdracht = {Grant(Role(ROLE_BUSINESS_MANAGER))}
-
+        that they still agree: the Business Manager role, on an opdracht from Wies."""
         for key, rule in registered_rules().items():
             verb, model, field = key
             if model not in (Assignment, Service, Placement):
                 continue
             with self.subTest(rule=f"{verb}:{model.__name__}" + (f".{field}" if field else "")):
-                assert opdracht <= set(rule.grants)
+                business_manager = Grant(Role(ROLE_BUSINESS_MANAGER))
+                assert (WIES_SOURCED in rule.requires and business_manager in rule.grants) or (
+                    Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED) in rule.grants
+                )
 
     def test_no_column_stands_for_a_combination_of_authorities(self):
         """Roles add up, so every column is one authority; a combination column

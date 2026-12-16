@@ -151,6 +151,17 @@ class _Audience:
         raise NotImplementedError
 
 
+class _WiesSourced(_Condition):
+    label = "alleen voor opdrachten uit Wies"
+
+    def holds(self, obj) -> bool:
+        assignment = assignment_of(obj)
+        return assignment is not None and assignment.source in ("wies", "")
+
+
+WIES_SOURCED = _WiesSourced()
+
+
 class _Holder:
     """Who a rule serves. The relation they need to the object is the ``Grant``'s,
     so a holder is only ever the answer to "who"."""
@@ -185,12 +196,17 @@ class Anyone(_Holder):
 
 @dataclass(frozen=True)
 class Grant(_Audience):
-    """One audience of a rule: a holder, and the relation they need to the object."""
+    """One audience of a rule: a holder, the relation they need to the object, and
+    what the object has to be for this audience alone (a rule's ``requires`` holds
+    for every audience)."""
 
     holder: _Holder
     scope: Scope = ANY
+    requires: _Condition | None = None
 
     def holds(self, user, obj, verb: Verb) -> bool:
+        if self.requires is not None and not self.requires.holds(obj):
+            return False
         return self.scope.predicate(user, obj, self) and self.holder.qualifies(user, obj, verb)
 
 

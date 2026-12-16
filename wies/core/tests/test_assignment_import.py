@@ -373,6 +373,8 @@ class SyncTest(ImportTestCase):
         result = self.run_import(
             _csv(
                 {
+                    "Opdracht - naam": "Nieuwe naam",
+                    PROJECT_ID: "Wies",
                     "Opdracht - omschrijving": "Nieuwe beschrijving",
                     "Opdracht - einddatum": "30-06-2027",
                     "Opdrachtgever 1 URL": AZ_URL,
@@ -385,64 +387,48 @@ class SyncTest(ImportTestCase):
         assert result["assignments_updated"] == 1
         assert result["assignments_created"] == result["assignments_deleted"] == 0
         assignment.refresh_from_db()
-        assert assignment.extra_info == "Nieuwe beschrijving"
+        assert (assignment.name, assignment.extra_info) == ("Nieuwe naam", "Nieuwe beschrijving")
         assert assignment.end_date.isoformat() == "2027-06-30"
         assert assignment.owner.email == "bert@rijksoverheid.nl"
         assert list(assignment.organization_relations.values_list("organization", "role")) == [(self.az.id, "PRIMARY")]
         changed = set(
             Event.objects.filter(object_id=assignment.id, action="update").values_list("context__field_name", flat=True)
         )
-        assert changed == {"extra_info", "end_date", "owner", "organizations"}
-
-    def test_empty_cells_keep_what_was_edited_in_wies(self):
-        self.run_import(_csv({"Opdrachtgever 1 URL": BZK_URL}))
-        assignment = Assignment.objects.get()
-        bert = Colleague.objects.create(name="Bert", email="bert@rijksoverheid.nl", source="wies")
-        assignment.extra_info = "Aangevuld in Wies"
-        assignment.owner = bert
-        assignment.save()
-
-        result = self.run_import(
-            _csv(
-                {
-                    "Opdracht - omschrijving": "",
-                    "Business manager - voornaam": "",
-                    "Business manager - achternaam": "",
-                    "Business manager - email": "",
-                    "Opdrachtgever 1 URL": "",
-                    "Opdracht - startdatum": "",
-                    "Opdracht - einddatum": "",
-                }
-            )
-        )
-
-        assert result["success"] is True, result["errors"]
-        assert result["assignments_updated"] == 0
-        assignment.refresh_from_db()
-        assert assignment.extra_info == "Aangevuld in Wies"
-        assert assignment.owner == bert
-        assert (assignment.start_date, assignment.end_date) == (dt.date(2026, 1, 1), dt.date(2026, 12, 31))
-        assert list(assignment.organization_relations.values_list("organization", flat=True)) == [self.bzk.id]
-        # The plaatsing follows the opdracht's period, not an empty one.
-        assert Service.objects.get().period_source == Service.ASSIGNMENT
-
-    def test_a_filled_cell_overwrites_what_was_edited_in_wies(self):
-        self.run_import(_csv({}))
-        Assignment.objects.update(extra_info="Aangevuld in Wies")
-
-        self.run_import(_csv({"Opdracht - omschrijving": "Uit OTYS"}))
-
-        assert Assignment.objects.get().extra_info == "Uit OTYS"
+        assert changed == {"name", "extra_info", "end_date", "owner", "organizations"}
 
     def test_renamed_opdracht_keeps_its_identity(self):
         self.run_import(_csv({"Opdracht - naam": "Oud"}))
         before = self.snapshot()
 
-        result = self.run_import(_csv({"Opdracht - naam": "Nieuw"}))
+        result = self.run_import(_csv({"Opdracht - naam": "Nieuw", PROJECT_ID: "Oud"}))
 
         assert result["assignments_updated"] == 1
         assert self.snapshot() == before
         assert Assignment.objects.get().name == "Nieuw"
+
+    def test_an_edit_in_wies_outlives_a_change_in_otys(self):
+        self.run_import(_csv({}))
+        Assignment.objects.update(extra_info="Aangevuld door de consultant")
+
+        result = self.run_import(
+            _csv({"Opdracht - naam": "Nieuwe naam", PROJECT_ID: "Wies", "Opdracht - omschrijving": "Anders"})
+        )
+
+        assert result["success"] is True, result["errors"]
+        assignment = Assignment.objects.get()
+        assert assignment.extra_info == "Aangevuld door de consultant"
+        assert assignment.name == "Nieuwe naam", "the name was not changed in Wies, so it follows OTYS"
+        assert (assignment.source_name, assignment.source_description) == ("Nieuwe naam", "Anders")
+
+    def test_a_text_set_back_to_what_otys_gives_follows_otys_again(self):
+        self.run_import(_csv({}))
+        Assignment.objects.update(extra_info="Aangevuld door de consultant")
+        self.run_import(_csv({"Opdracht - omschrijving": "Anders"}))
+        Assignment.objects.update(extra_info="Anders")
+
+        self.run_import(_csv({"Opdracht - omschrijving": "Nog anders"}))
+
+        assert Assignment.objects.get().extra_info == "Nog anders"
 
     def test_changed_role_and_consultant_update_the_same_records(self):
         self.run_import(_csv({}))
@@ -540,14 +526,14 @@ class SyncTest(ImportTestCase):
         assert User.objects.filter(email="bea@rijksoverheid.nl").exists()
         assert Colleague.objects.filter(email="carl@rijksoverheid.nl").exists()
 
-    def test_imported_opdracht_is_editable_and_deletable(self):
+    def test_imported_opdracht_is_read_only(self):
         self.run_import(_csv({}))
         assignment = Assignment.objects.get()
         owner = User.objects.get(email="bea@rijksoverheid.nl")
-        Group.objects.get_or_create(name=ROLE_BUSINESS_MANAGER)[0].user_set.add(owner)
+        Group.objects.get_or_create(name=ROLE_BUSINESS_MANAGER)[0].user_set.add(owner, self.creator)
 
-        assert has_permission(Verb.UPDATE, assignment, owner)
-        assert has_permission(Verb.DELETE, assignment, owner)
+        assert not has_permission(Verb.UPDATE, assignment, owner)
+        assert not has_permission(Verb.UPDATE, assignment, self.creator)
 
 
 class UserTest(ImportTestCase):

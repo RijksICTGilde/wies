@@ -159,6 +159,12 @@
     <nldd-title size="display-4">
     <h2>Team</h2>
     </nldd-title>
+    {% if panel_data.team_external_source %}
+      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
+      <nldd-rich-text>
+      <p>Wordt beheerd in {{ panel_data.team_external_source }}.</p>
+      </nldd-rich-text>
+    {% endif %}
     {# The "Toevoegen" action. Limited-visibility is flagged per placement on its
        own row (an eye chip beside the period), not once for the whole team. #}
     {% if panel_data.user_can_edit_team %}

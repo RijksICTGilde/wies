@@ -569,26 +569,6 @@ class AssignmentPanelRenderTest(TestCase):
         self.assertContains(response, '<h3 id="panel-title" tabindex="-1">Aanvraag wijzigen</h3>')
         self.assertContains(response, 'name="service_public_id"')
 
-    def test_editing_an_imported_member_says_the_upload_resets_it(self):
-        Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
-        service = Service.objects.create(assignment=self.assignment, source="otys_iir")
-
-        response = self.client.get(f"/?opdracht={self.assignment.public_id}&bewerken={service.public_id}")
-
-        self.assertContains(response, "Komt uit OTYS. Bij de volgende upload worden rol, consultant en periode weer")
-
-    def test_adding_a_member_to_an_imported_opdracht_says_it_stays(self):
-        Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
-
-        response = self.client.get(f"/?opdracht={self.assignment.public_id}&toevoegen=consultant")
-
-        self.assertContains(response, "Dit teamlid staat niet in OTYS. Het blijft staan bij de volgende upload.")
-
-    def test_a_wies_member_sheet_has_no_upload_note(self):
-        response = self.client.get(f"/?opdracht={self.assignment.public_id}&toevoegen=consultant")
-
-        self.assertNotContains(response, "volgende upload")
-
     def test_member_post_adds_a_service_and_keeps_others(self):
         """A member POST only touches its own row: existing services survive."""
         skill = Skill.objects.create(name="Ontwerper")

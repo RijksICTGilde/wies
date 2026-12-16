@@ -20,6 +20,7 @@ from wies.core.permission_engine import (
     PLACED,
     PLACED_ON_SERVICE,
     SELF,
+    WIES_SOURCED,
     Anyone,
     Grant,
     Role,
@@ -43,6 +44,7 @@ rule(
     UPDATE,
     Assignment,
     label="Opdracht wijzigen",
+    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -52,6 +54,7 @@ rule(
     UPDATE,
     Service,
     label="Teamlid wijzigen",
+    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -61,6 +64,7 @@ rule(
     UPDATE,
     Placement,
     label="Plaatsing wijzigen",
+    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -93,6 +97,7 @@ rule(
     DELETE,
     Assignment,
     label="Opdracht verwijderen",
+    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -101,12 +106,15 @@ rule(
 
 # --- Field-level UPDATE rules -----------------------------------------------
 
+# Whoever is placed keeps these up on an opdracht from OTYS too; a Business Manager
+# changes such an opdracht in OTYS.
+
 rule(
     UPDATE,
     AssignmentEditables.name,
     label="Naam van een opdracht wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER)),
+        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
         Grant(Anyone(), PLACED),
     ],
 )
@@ -116,7 +124,7 @@ rule(
     AssignmentEditables.extra_info,
     label="Opdrachtomschrijving wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER)),
+        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
         Grant(Anyone(), PLACED),
     ],
 )
@@ -126,7 +134,7 @@ rule(
     ServiceEditables.description,
     label="Taken wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER)),
+        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
         Grant(Anyone(), PLACED_ON_SERVICE),
     ],
 )

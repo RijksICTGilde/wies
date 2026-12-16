@@ -26,6 +26,7 @@ from wies.core.permission_engine import (
     OWN,
     PLACED,
     SCOPES,
+    WIES_SOURCED,
     Grant,
     Role,
     Verb,
@@ -135,9 +136,9 @@ class AssignmentPermissionRulesTest(_Setup):
     def test_unrelated_user_cannot_update(self):
         assert has_permission(Verb.UPDATE, self.assignment, self.unrelated_user) is False
 
-    def test_external_assignment_editable_by_owner(self):
+    def test_external_assignment_not_editable_by_owner(self):
         ext = Assignment.objects.create(name="X", owner=self.owner, source="otys_iir")
-        assert has_permission(Verb.UPDATE, ext, self.owner_user) is True
+        assert has_permission(Verb.UPDATE, ext, self.owner_user) is False
 
     def test_change_assignment_perm_does_not_grant_update(self):
         # Assignment rights come from the Business Manager role only; a
@@ -166,9 +167,9 @@ class BdmCanEditAnyAssignmentTest(_Setup):
     def test_a_bdm_can_delete_assignment(self):
         assert has_permission(Verb.DELETE, self.assignment, self.admin_user) is True
 
-    def test_a_bdm_can_delete_external_assignment(self):
+    def test_a_bdm_cannot_delete_external_assignment(self):
         ext = Assignment.objects.create(name="X", owner=self.owner, source="otys_iir")
-        assert has_permission(Verb.DELETE, ext, self.admin_user) is True
+        assert has_permission(Verb.DELETE, ext, self.admin_user) is False
 
     def test_a_bdm_can_update_service(self):
         assert has_permission(Verb.UPDATE, self.service, self.admin_user) is True
@@ -182,16 +183,21 @@ class BdmCanEditAnyAssignmentTest(_Setup):
         assert has_permission(Verb.UPDATE, a, self.admin_user, field=AssignmentEditables.extra_info) is True
         assert has_permission(Verb.UPDATE, s, self.admin_user, field=ServiceEditables.description) is True
 
-    def test_a_bdm_can_update_external_assignment(self):
+    def test_a_bdm_cannot_update_external_assignment(self):
         ext = Assignment.objects.create(name="X", owner=self.owner, source="otys_iir")
-        assert has_permission(Verb.UPDATE, ext, self.admin_user) is True
+        assert has_permission(Verb.UPDATE, ext, self.admin_user) is False
 
     def test_unrelated_user_still_denied(self):
         assert has_permission(Verb.UPDATE, self.assignment, self.unrelated_user) is False
 
 
-class ExternalOpdrachtIsEditableDownTheChainTest(_Setup):
-    """An opdracht from OTYS is edited like one from Wies, down to its diensten and plaatsingen."""
+class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
+    """A dienst and a plaatsing are as read-only as the opdracht they hang under,
+    because each rule states ``WIES_SOURCED`` for itself.
+
+    The Business Manager role is the widest audience these rules name, so an opdracht managed
+    elsewhere shows here first if one of them stopped asking.
+    """
 
     def setUp(self):
         super().setUp()
@@ -200,8 +206,8 @@ class ExternalOpdrachtIsEditableDownTheChainTest(_Setup):
         )
 
     def _targets(self):
-        """One entry per UPDATE rule on an opdracht or what hangs under it, re-read from
-        the database so no answer comes from a relation cached before the source changed."""
+        """One entry per UPDATE rule that requires ``WIES_SOURCED``, re-read from the
+        database so no answer comes from a relation cached before the source changed."""
         assignment = Assignment.objects.get(pk=self.assignment.pk)
         service = Service.objects.get(pk=self.service.pk)
         placement = Placement.objects.get(pk=self.placement.pk)
@@ -214,20 +220,47 @@ class ExternalOpdrachtIsEditableDownTheChainTest(_Setup):
             ("Taken wijzigen", service, ServiceEditables.description),
         ]
 
-    def test_an_externally_managed_opdracht_answers_as_one_from_wies(self):
-        expected = {
-            (label, user.pk): has_permission(Verb.UPDATE, obj, user, field)
-            for label, obj, field in self._targets()
-            for user in (self.admin_user, self.placed_user, self.unrelated_user)
-        }
-        # Otherwise an equal answer could be a refusal on both sides.
-        assert all(expected[(label, self.admin_user.pk)] for label, _obj, _field in self._targets())
+    def test_an_externally_managed_opdracht_refuses_every_rule_under_it(self):
         Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
 
         for label, obj, field in self._targets():
-            for user in (self.admin_user, self.placed_user, self.unrelated_user):
-                with self.subTest(rule=label, user=user.email):
-                    assert has_permission(Verb.UPDATE, obj, user, field) is expected[(label, user.pk)]
+            with self.subTest(rule=label):
+                assert has_permission(Verb.UPDATE, obj, self.admin_user, field) is False
+
+    def test_the_same_rules_all_answer_yes_while_the_opdracht_comes_from_wies(self):
+        """Otherwise the refusals above could be the Business Manager role falling short rather
+        than the source of the opdracht."""
+        for label, obj, field in self._targets():
+            with self.subTest(rule=label):
+                assert has_permission(Verb.UPDATE, obj, self.admin_user, field) is True
+
+    def test_whoever_is_placed_keeps_name_description_and_taken_up(self):
+        Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
+        assignment = Assignment.objects.get(pk=self.assignment.pk)
+        service = Service.objects.get(pk=self.service.pk)
+
+        for obj, field in (
+            (assignment, AssignmentEditables.name),
+            (assignment, AssignmentEditables.extra_info),
+            (service, ServiceEditables.description),
+        ):
+            with self.subTest(field=field.name):
+                assert has_permission(Verb.UPDATE, obj, self.placed_user, field) is True
+                assert has_permission(Verb.UPDATE, obj, self.unrelated_user, field) is False
+
+    def test_every_rule_that_requires_the_source_is_watched_somewhere(self):
+        """The two tests above reach exactly as far as ``_targets``, which is written
+        out by hand: a rule that starts requiring ``WIES_SOURCED`` would be read-only
+        in production and unwatched here."""
+        # ``_targets`` only asks UPDATE; the DELETE rule is watched by
+        # ``BdmCanEditAnyAssignmentTest::test_a_bdm_cannot_delete_external_assignment``.
+        watched = {label for label, _obj, _field in self._targets()} | {"Opdracht verwijderen"}
+
+        assert watched == {
+            rule.label
+            for rule in registered_rules().values()
+            if WIES_SOURCED in rule.requires or any(grant.requires is WIES_SOURCED for grant in rule.grants)
+        }
 
 
 class TheRoleNotOwnershipReachesTheDienstAndPlaatsingTest(_Setup):
