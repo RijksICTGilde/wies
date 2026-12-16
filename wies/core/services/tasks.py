@@ -14,13 +14,13 @@ User = get_user_model()
 TASK_COMMANDS = frozenset({"sync_organizations", "startpage_publish"})
 
 
-def create_task(command: str, created_by: User, timeout_minutes: int) -> Task:
+def create_task(command: str, created_by: User | None, timeout_minutes: int) -> Task:
     """
     Create a new task for background processing.
 
     Args:
         command: Name of the management command to execute (must be in ``TASK_COMMANDS``)
-        created_by: User who created the task
+        created_by: User who created the task, None for a scheduled one
         timeout_minutes: Task timeout in minutes
 
     Returns:

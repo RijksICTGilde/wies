@@ -5,17 +5,21 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import schedule
 from django.core import management
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
 from wies.core.models import Task
-from wies.core.services.tasks import TASK_COMMANDS, mark_expired_tasks_as_failed
+from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task, mark_expired_tasks_as_failed
 
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_TIMEOUT_SECONDS = 300
+
+# Times are UTC, the container's timezone.
+ORGANIZATION_SYNC_TIME = "02:21"
 
 
 def make_health_handler(command_instance):
@@ -39,6 +43,15 @@ def make_health_handler(command_instance):
             pass
 
     return HealthHandler
+
+
+def enqueue_scheduled_task(command: str) -> None:
+    """Queue a task for the scheduler, unless one is already pending or running."""
+    if has_active_task(command):
+        logger.info("Scheduled %s skipped: a task is already active", command)
+        return
+    create_task(command=command, created_by=None, timeout_minutes=5)
+    logger.info("Scheduled %s queued", command)
 
 
 class Command(BaseCommand):
@@ -73,9 +86,13 @@ class Command(BaseCommand):
 
         logger.info("DB worker started, monitoring for tasks...")
 
+        scheduler = schedule.Scheduler()
+        scheduler.every().day.at(ORGANIZATION_SYNC_TIME).do(enqueue_scheduled_task, "sync_organizations")
+
         while not self.shutdown:
             time.sleep(1)
             self.last_heartbeat = time.monotonic()
+            scheduler.run_pending()
 
             # Mark any expired running tasks as failed
             expired_count = mark_expired_tasks_as_failed()
