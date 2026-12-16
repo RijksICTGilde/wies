@@ -32,8 +32,10 @@ from wies.core.roles import ROLE_BUSINESS_MANAGER, ROLE_USER_ADMIN
 from wies.core.services.organizations import organization_for_url
 from wies.core.services.placements import (
     ASSIGNMENT_IMPORT_COLUMNS,
+    COL_WIES_ID,
     ERROR_COLUMN,
     IMPORT_SOURCE,
+    OPTIONAL_IMPORT_COLUMNS,
     WARNING_COLUMN,
     create_assignments_from_xlsx,
 )
@@ -160,7 +162,9 @@ class ExampleFileTest(ImportTestCase):
 
     def test_example_file_has_exactly_the_import_columns(self):
         header = next(load_workbook(EXAMPLE_XLSX, read_only=True).active.iter_rows(values_only=True))
-        assert header == ASSIGNMENT_IMPORT_COLUMNS
+        assert sorted(header) == sorted((*ASSIGNMENT_IMPORT_COLUMNS, *OPTIONAL_IMPORT_COLUMNS))
+        # The ids sit together, so the Wies-id is found where the project-id is.
+        assert header.index(COL_WIES_ID) + 1 == header.index(PROJECT_ID)
 
 
 class FormatTest(ImportTestCase):

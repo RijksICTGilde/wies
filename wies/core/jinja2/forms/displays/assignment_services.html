@@ -10,15 +10,23 @@ description. A row with nothing to do on it (a consultant looking at a team) is
 one link with a chevron, like the cards on a profile. A row with actions cannot
 be: nldd-list-item wraps its slots in one anchor, and the row menu cannot sit
 inside that, so there the name is a quiet link and the menu also holds "Bekijk
-profiel" with the actions. #}
+profiel" with the actions.
+
+A row OTYS keeps (`external_source`, only on a Wies opdracht) is read-only even
+for a team editor, and the import updates it. It says where it is managed to
+whoever would otherwise edit it (`show_source_notes`) and on the viewer's own row,
+as a lock with text among the row's meta items. #}
 {% if value %}
   <nldd-list appearance="box-tinted">
   {% for row in value %}
+    {% set row_can_edit = user_can_edit and not row.external_source %}
+    {# Explains the missing menu, so only to a would-be editor, or on the viewer's own row. #}
+    {% set row_source_note = row.external_source and (show_source_notes or row.is_viewer) %}
     {% if row.colleague %}
       {% set pl = row.placement %}
       {% set svc = row.service %}
       {% set member_name = row.colleague.name %}
-      {% set has_actions = user_can_edit or row.can_edit_role %}
+      {% set has_actions = row_can_edit or row.can_edit_role %}
       <nldd-list-item {% if not has_actions %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
       <nldd-cell>
       <nldd-avatar size="40" name="{{ row.colleague.name }}" decorative></nldd-avatar>
@@ -41,7 +49,7 @@ profiel" with the actions. #}
           <span class="wies-text-secondary">· {{ row.colleague.suborganization.name }}</span>
         {% endif %}
       </p>
-      {% if row.skill_name or pl.start_date or pl.end_date or row.shown_hours %}
+      {% if row.skill_name or pl.start_date or pl.end_date or row.shown_hours or row_source_note %}
         <p slot="supporting-text">
           <span class="wies-team-row-meta">
             {# The period leads the second line, so it starts at the same place on
@@ -54,6 +62,12 @@ profiel" with the actions. #}
               </span>
             {% endif %}
             {% if row.shown_hours %}<span class="wies-team-row-meta__item"><nldd-icon icon="clock" size="16" aria-hidden="true"></nldd-icon>{{ row.shown_hours }} uur</span>{% endif %}
+            {# Describes the row (read-only here), not the person: a meta item like
+             the period, not a tag beside the role, and in front of the role so a
+             screen reader does not read the two as one trait. #}
+            {% if row_source_note %}
+              <span class="wies-team-row-meta__item"><nldd-icon icon="lock-closed" size="16" aria-hidden="true"></nldd-icon>Beheerd in {{ row.external_source }}</span>
+            {% endif %}
             {% if row.skill_name %}<nldd-tag size="sm" text="{{ row.skill_name }}"></nldd-tag>{% endif %}
             {# A visible non-active row carries a note; only an ended one also a
              label (see visibility_rules.LABELS). #}
@@ -78,7 +92,7 @@ profiel" with the actions. #}
       {# The row opens the aanvraag panel, as a placement row opens the person.
          Only without a menu: the menu is its own click target, and a row link
          around it would swallow it (see the has_actions branch above). #}
-      <nldd-list-item {% if not user_can_edit %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
+      <nldd-list-item {% if not row_can_edit %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
       <nldd-cell>
       {# No name: the text-document icon reads as a request, not as a person. #}
       <nldd-avatar size="40" icon="text-document" decorative></nldd-avatar>
@@ -91,7 +105,7 @@ profiel" with the actions. #}
          as the name is on a person's row. htmx cancels the anchor's own
          navigation. #}
       <p>
-        {% if user_can_edit %}
+        {% if row_can_edit %}
           <a class="wies-quiet-link"
              href="{{ row.panel_url }}"
              hx-get="{{ row.panel_url }}"
@@ -102,19 +116,22 @@ profiel" with the actions. #}
           Aanvraag: {{ row.skill_name }}
         {% endif %}
       </p>
-      {% if row.period_text or row.shown_hours %}
+      {% if row.period_text or row.shown_hours or row_source_note %}
         <p slot="supporting-text">
           <span class="wies-team-row-meta">
             {% if row.period_text %}
               <span class="wies-team-row-meta__item"><nldd-icon icon="calendar-event" size="16" aria-hidden="true"></nldd-icon>{{ row.period_text }}</span>
             {% endif %}
             {% if row.shown_hours %}<span class="wies-team-row-meta__item"><nldd-icon icon="clock" size="16" aria-hidden="true"></nldd-icon>{{ row.shown_hours }} uur</span>{% endif %}
+            {% if row_source_note %}
+              <span class="wies-team-row-meta__item"><nldd-icon icon="lock-closed" size="16" aria-hidden="true"></nldd-icon>Beheerd in {{ row.external_source }}</span>
+            {% endif %}
           </span>
         </p>
       {% endif %}
       </nldd-text-cell>
       <nldd-spacer-cell size="8"></nldd-spacer-cell>
-      {% if user_can_edit %}
+      {% if row_can_edit %}
         {% include "forms/displays/assignment_services_row_menu.html" %}
       {% else %}
         {# Decorative: the whole row is the link to the aanvraag. #}

@@ -1,5 +1,6 @@
 import datetime as dt
 import logging
+import uuid
 import zipfile
 from collections import Counter
 from contextlib import nullcontext
@@ -94,6 +95,9 @@ COL_COLLEAGUE_FIRST_NAME = "Consultant - Voornaam"
 COL_COLLEAGUE_LAST_NAME = "Consultant - Achternaam"
 COL_COLLEAGUE_EMAIL = "Consultant - email"
 COL_COLLEAGUE_SUBORGANIZATION = "Consultant - Onderdeel"
+# Optional: the public id of a Wies opdracht (from its URL) the row's plaatsing joins.
+# The opdracht stays Wies's own; the import only keeps the OTYS team members on it.
+COL_WIES_ID = "Opdracht - Wies-id"
 
 ASSIGNMENT_IMPORT_COLUMNS = (
     COL_NAME,
@@ -115,6 +119,7 @@ ASSIGNMENT_IMPORT_COLUMNS = (
     COL_COLLEAGUE_EMAIL,
     COL_COLLEAGUE_SUBORGANIZATION,
 )
+OPTIONAL_IMPORT_COLUMNS = (COL_WIES_ID,)
 
 # The columns the download adds to each row it gives back; the import ignores them.
 ERROR_COLUMN = "Fout"
@@ -163,9 +168,12 @@ class _Row:
     placement_id: str = ""
     skill: str = ""
     colleague: _Person | None = None
+    wies_id: str = ""
+    wies_assignment: Assignment | None = None
 
 
 # A project's rows share ``("project", <project-id>)``; a row without one is ``("row", <row number>)``.
+# Rows naming a Wies opdracht share ``("wies", <its public id>)``, whatever their project.
 type _GroupKey = tuple[str, str]
 
 
@@ -178,32 +186,25 @@ class _RowValidator:
         self.suborganizations: dict[str, Suborganization | None] = {}
         self.organizations: dict[str, OrganizationUnit | None] = {}
         self.users: dict[str, bool] = {}
+        self.wies_assignments: dict[str, Assignment | None] = {}
 
     def row(self, number: int, raw: dict[str, str], value) -> _Row:
         row = _Row(number=number, raw=raw)
-        # A missing name is checked per opdracht (``_flag_missing_opdracht_name``):
-        # a row of a project may leave it to another row.
-        row.name = value(COL_NAME)
-        if len(row.name) > _NAME_MAX_LENGTH:
-            row.errors.append(f"de opdrachtnaam is langer dan {_NAME_MAX_LENGTH} tekens")
-        row.description = value(COL_DESCRIPTION)
+        row.wies_id = value(COL_WIES_ID)
+        if row.wies_id:
+            row.wies_assignment = self._wies_assignment(row, row.wies_id)
+            if row.wies_assignment is not None:
+                # One spelling per opdracht: uuid.UUID also reads it without hyphens,
+                # in capitals or in braces, and rows group and compare on this text.
+                row.wies_id = str(row.wies_assignment.public_id)
+        else:
+            # A Wies opdracht keeps its own details, so its rows' opdracht columns are not read.
+            self._opdracht_details(row, value)
         row.start_date = self._date(row, value(COL_START_DATE), "startdatum")
         row.end_date = self._date(row, value(COL_END_DATE), "einddatum")
         if row.start_date and row.end_date and row.end_date < row.start_date:
             # As the form refuses it (``_validate_period``): imported, it could not be fixed in Wies.
             row.errors.append("de einddatum ligt voor de startdatum")
-        row.owner = self._person(
-            row,
-            "business manager",
-            value(COL_OWNER_FIRST_NAME),
-            value(COL_OWNER_LAST_NAME),
-            value(COL_OWNER_EMAIL),
-            value(COL_OWNER_SUBORGANIZATION),
-        )
-        for column, role in ((COL_CLIENT_1, "PRIMARY"), (COL_CLIENT_2, "INVOLVED"), (COL_CLIENT_3, "INVOLVED")):
-            organization = self._organization(row, value(column))
-            if organization is not None:
-                row.clients.append((organization, role))
         row.skill = value(COL_SKILL)
         if not row.skill:
             row.errors.append("de rol ontbreekt")
@@ -222,6 +223,43 @@ class _RowValidator:
         if not row.placement_id:
             row.errors.append("het plaatsing-id ontbreekt")
         return row
+
+    def _opdracht_details(self, row: _Row, value) -> None:
+        # A missing name is checked per opdracht (``_flag_missing_opdracht_name``):
+        # a row of a project may leave it to another row.
+        row.name = value(COL_NAME)
+        if len(row.name) > _NAME_MAX_LENGTH:
+            row.errors.append(f"de opdrachtnaam is langer dan {_NAME_MAX_LENGTH} tekens")
+        row.description = value(COL_DESCRIPTION)
+        row.owner = self._person(
+            row,
+            "business manager",
+            value(COL_OWNER_FIRST_NAME),
+            value(COL_OWNER_LAST_NAME),
+            value(COL_OWNER_EMAIL),
+            value(COL_OWNER_SUBORGANIZATION),
+        )
+        for column, role in ((COL_CLIENT_1, "PRIMARY"), (COL_CLIENT_2, "INVOLVED"), (COL_CLIENT_3, "INVOLVED")):
+            organization = self._organization(row, value(column))
+            if organization is not None:
+                row.clients.append((organization, role))
+
+    def _wies_assignment(self, row: _Row, text: str) -> Assignment | None:
+        """The Wies opdracht with public id ``text``; an OTYS one is refused, as the import keeps those itself."""
+        if text not in self.wies_assignments:
+            try:
+                public_id = uuid.UUID(text)
+            except ValueError:
+                public_id = None
+            self.wies_assignments[text] = Assignment.objects.filter(public_id=public_id).first() if public_id else None
+        assignment = self.wies_assignments[text]
+        if assignment is None:
+            row.errors.append(f"onbekende Wies-opdracht '{text}'")
+            return None
+        if not assignment.is_wies_sourced:
+            row.errors.append(f"'{text}' is een opdracht uit OTYS, geen Wies-opdracht")
+            return None
+        return assignment
 
     @staticmethod
     def _date(row: _Row, text: str, label: str) -> dt.date | None:
@@ -351,6 +389,7 @@ def _read_assignment_xlsx(file):
     finally:
         workbook.close()  # read_only keeps the file open until closed.
     headers = {column: present[column.lower()] for column in ASSIGNMENT_IMPORT_COLUMNS}
+    headers.update({column: present[column.lower()] for column in OPTIONAL_IMPORT_COLUMNS if column.lower() in present})
     return fieldnames, headers, raw_rows
 
 
@@ -362,6 +401,12 @@ def create_assignments_from_xlsx(creator, file, request=None):
     a later row that differs is a warning, not an error. The project-id, else the plaatsing-ids, match opdrachten
     across uploads; the plaatsing-id matches rows: known ids update, new ones are
     created, missing ones are deleted (with their opdracht once empty).
+
+    Rows with a Wies-id add their plaatsingen to that Wies opdracht instead: the
+    opdracht keeps its own details and is never deleted, only its OTYS team members
+    follow the file. The Wies-id is no detail but decides the opdracht, so unlike
+    the details it is an error when a project's rows differ in it, an empty cell
+    included (``_flag_inconsistent_wies_ids``).
 
     An opdracht with a faulty row is skipped as a whole. When a row has an error or
     a warning, ``annotated_rows`` holds the full file with an ``ERROR_COLUMN`` and a
@@ -379,12 +424,18 @@ def create_assignments_from_xlsx(creator, file, request=None):
     for number, raw in enumerate(raw_rows, start=2):  # Row 1 is the header.
 
         def value(column, raw=raw):
-            return (raw.get(headers[column]) or "").strip()
+            # An optional column the file lacks reads as empty.
+            return (raw.get(headers[column]) or "").strip() if column in headers else ""
 
         if not any((v or "").strip() for v in raw.values() if isinstance(v, str)):
             continue  # Spreadsheets save trailing empty rows; they mean nothing.
         row = validator.row(number, raw, value)
-        key = ("project", row.project_id) if row.project_id else ("row", str(number))
+        if row.wies_id:
+            key = ("wies", row.wies_id)
+        elif row.project_id:
+            key = ("project", row.project_id)
+        else:
+            key = ("row", str(number))
         groups.setdefault(key, []).append(row)
     if not groups:
         return {
@@ -394,6 +445,7 @@ def create_assignments_from_xlsx(creator, file, request=None):
             "annotated_rows": [],
         }
     _flag_duplicate_placement_ids(groups)
+    _flag_inconsistent_wies_ids(groups)
     _flag_missing_opdracht_name(groups)
 
     errors = []
@@ -469,6 +521,25 @@ def _flag_duplicate_placement_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
             row.errors.append(f"plaatsing-id '{placement_id}' staat ook op rij {others}")
 
 
+def _flag_inconsistent_wies_ids(groups: dict[_GroupKey, list[_Row]]) -> None:
+    """A project is one opdracht: its rows all name the same Wies opdracht, or none.
+
+    An empty Wies-id differs too: unlike a detail it isn't left to another row, as
+    it decides where the plaatsingen go, and a guess would put them on the wrong opdracht.
+    """
+    rows_by_project: dict[str, list[_Row]] = {}
+    for rows in groups.values():
+        for row in rows:
+            if row.project_id:
+                rows_by_project.setdefault(row.project_id, []).append(row)
+    for rows in rows_by_project.values():
+        if len({row.wies_id for row in rows}) > 1:
+            for row in rows:
+                row.errors.append(
+                    f"rijen met hetzelfde project-id horen bij één opdracht en hebben dezelfde '{COL_WIES_ID}'"
+                )
+
+
 def _primary_client(row: _Row) -> OrganizationUnit | None:
     return next((organization for organization, role in row.clients if role == "PRIMARY"), None)
 
@@ -490,7 +561,9 @@ _OPDRACHT_DETAILS = (
 
 def _flag_missing_opdracht_name(groups: dict[_GroupKey, list[_Row]]) -> None:
     """An opdracht needs a name, so a group where no row gives one is an error on its first row."""
-    for rows in groups.values():
+    for key, rows in groups.items():
+        if key[0] == "wies":
+            continue  # The Wies opdracht keeps its own details; the rows don't give any.
         if not any(row.name for row in rows):
             rows[0].errors.append("de opdrachtnaam ontbreekt")
 
@@ -554,11 +627,13 @@ def _claim_assignments(
 ) -> dict[_GroupKey, Assignment | None]:
     """The imported opdracht each group updates, ``None`` for one to create.
 
-    A project first takes the opdracht carrying its project-id. Each remaining
+    A group naming a Wies opdracht takes that one. A project first takes the
+    opdracht carrying its project-id. Each remaining
     group takes the one most of its plaatsingen sit on, if no group took it
     already: that keeps an opdracht imported before the project-id existed, and
     lets a single plaatsing join a project. Project-ids go first so a plaatsing
-    leaving a project can't take the project's opdracht with it.
+    leaving a project can't take the project's opdracht with it. A Wies opdracht is
+    never taken by vote: a row that lost its Wies-id would overwrite its details.
     """
     # The instance its services hold where it has any: the update then shows through
     # them, so the services' audit sees no change the opdracht's own events already log.
@@ -570,7 +645,10 @@ def _claim_assignments(
     claims: dict[_GroupKey, Assignment | None] = {}
     claimed: set[int] = set()
     for key, rows in groups.items():
-        assignment = by_project.get(rows[0].project_id) if rows[0].project_id else None
+        if key[0] == "wies":
+            assignment = rows[0].wies_assignment
+        else:
+            assignment = by_project.get(rows[0].project_id) if rows[0].project_id else None
         if assignment is not None:
             claims[key] = assignment
             claimed.add(assignment.id)
@@ -581,7 +659,11 @@ def _claim_assignments(
         votes: Counter[int] = Counter()
         for row in rows:
             service = services.get(row.placement_id)
-            if service is not None and service.assignment_id not in claimed:
+            if (
+                service is not None
+                and service.assignment_id not in claimed
+                and service.assignment.source == IMPORT_SOURCE
+            ):
                 found[service.assignment_id] = service.assignment
                 votes[service.assignment_id] += 1
         claims[key] = found[votes.most_common(1)[0][0]] if votes else None
@@ -621,6 +703,7 @@ def _sync_imported_assignments(
             "assignments_created",
             "assignments_updated",
             "assignments_deleted",
+            "assignments_linked",
             "placements_created",
             "placements_updated",
             "placements_deleted",
@@ -667,37 +750,13 @@ def _sync_imported_assignments(
     claims = _claim_assignments(groups, services)
     kept_services, claimed = _left_by_skipped(skipped, services)
     for key, rows in groups.items():
-        owner = _merged(rows, "owner")
-        project_id = rows[0].project_id
-        start_date, end_date = period = _opdracht_period(rows)
-        fields = {
-            "name": _merged(rows, "name"),
-            "extra_info": _merged(rows, "description") or "",
-            "start_date": start_date,
-            "end_date": end_date,
-            "owner": colleague_for(owner) if owner else None,
-            "organizations": _organization_rows(rows),
-        }
-        assignment = claims[key]
-        if assignment is None:
-            assignment = _create_imported_assignment(creator, fields, project_id, request)
-            counts["assignments_created"] += 1
+        if key[0] == "wies":
+            # Wies keeps the opdracht: only its OTYS team members follow the file.
+            assignment = claims[key]
+            period = (assignment.start_date, assignment.end_date)
+            counts["assignments_linked"] += 1
         else:
-            if assignment.source_id != project_id:
-                # Not a field anyone sees or edits, so no event: only the next upload reads it.
-                assignment.source_id = project_id
-                assignment.save(update_fields=["source_id"])
-            specs = [
-                (AssignmentEditables, spec, assignment)
-                for spec in (
-                    AssignmentEditables.name,
-                    AssignmentEditables.extra_info,
-                    AssignmentEditables.period,
-                    AssignmentEditables.owner,
-                    AssignmentEditables.organizations,
-                )
-            ]
-            counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
+            assignment, period = _sync_opdracht(creator, rows, claims[key], colleague_for, counts, request)
         claimed.add(assignment.id)
 
         for row in rows:
@@ -750,12 +809,47 @@ def _sync_imported_assignments(
     return counts, sorted(new_users, key=lambda user: user["name"].lower())
 
 
+def _sync_opdracht(creator, rows: list[_Row], assignment: Assignment | None, colleague_for, counts, request):
+    """Creates or updates the imported opdracht of ``rows``; returns it with its period."""
+    owner = _merged(rows, "owner")
+    project_id = rows[0].project_id
+    start_date, end_date = period = _opdracht_period(rows)
+    fields = {
+        "name": _merged(rows, "name"),
+        "extra_info": _merged(rows, "description") or "",
+        "start_date": start_date,
+        "end_date": end_date,
+        "owner": colleague_for(owner) if owner else None,
+        "organizations": _organization_rows(rows),
+    }
+    if assignment is None:
+        counts["assignments_created"] += 1
+        return _create_imported_assignment(creator, fields, project_id, request), period
+    if assignment.source_id != project_id:
+        # Not a field anyone sees or edits, so no event: only the next upload reads it.
+        assignment.source_id = project_id
+        assignment.save(update_fields=["source_id"])
+    specs = [
+        (AssignmentEditables, spec, assignment)
+        for spec in (
+            AssignmentEditables.name,
+            AssignmentEditables.extra_info,
+            AssignmentEditables.period,
+            AssignmentEditables.owner,
+            AssignmentEditables.organizations,
+        )
+    ]
+    counts["assignments_updated"] += save_edit_specs(request, specs, fields, user=creator)
+    return assignment, period
+
+
 def _left_by_skipped(skipped: list[list[_Row]], services: dict[str, Service]) -> tuple[set[int], set[int]]:
-    """The service ids and opdracht ids of skipped opdrachten, found by plaatsing-id or
-    project-id; the sync leaves them, with every service on them, as they were."""
+    """The service ids and opdracht ids of skipped opdrachten, found by plaatsing-id,
+    Wies-id or project-id; the sync leaves them, with every service on them, as they were."""
     assignment_ids = {
         services[row.placement_id].assignment_id for rows in skipped for row in rows if row.placement_id in services
     }
+    assignment_ids.update(row.wies_assignment.id for rows in skipped for row in rows if row.wies_assignment)
     project_ids = {rows[0].project_id for rows in skipped if rows[0].project_id}
     assignment_ids.update(
         Assignment.objects.filter(source=IMPORT_SOURCE, source_id__in=project_ids).values_list("id", flat=True)

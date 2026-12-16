@@ -130,8 +130,18 @@
         project-id, of zonder project-id aan de plaatsing-ids.
       </li>
       <li>
+        <strong>Plaatsingen op een opdracht uit Wies.</strong> Werkt een ander
+        onderdeel in Wies aan dezelfde opdracht, dan zet je de plaatsingen uit
+        OTYS bij die opdracht met de kolom <code>Opdracht - Wies-id</code>. De
+        opdracht zelf blijft van Wies: naam, omschrijving, periode, business
+        manager en opdrachtgevers neemt Wies niet over uit de sheet. Alleen de
+        plaatsingen uit de sheet worden bijgewerkt en zijn in Wies niet te
+        bewerken; de teamleden die in Wies zijn toegevoegd, blijven staan.
+      </li>
+      <li>
         Lege velden zijn toegestaan, behalve de opdrachtnaam (op ten minste één
-        rij van een project), de rol en het plaatsing-id.
+        rij van een project, niet op rijen met een Wies-id), de rol en het
+        plaatsing-id.
       </li>
     </ul>
     <h2 id="kolommen">Kolommen</h2>
@@ -174,6 +184,18 @@
             plaatsing of aanvraag. De opdracht loopt van de vroegste startdatum
             tot de laatste einddatum van zijn rijen. Een lege datum op een rij
             neemt die van de opdracht over.
+          </td>
+        </tr>
+        <tr>
+          <td><code>Opdracht - Wies-id</code></td>
+          <td>
+            Optioneel; de kolom mag ook ontbreken. Het id van een opdracht die
+            in Wies wordt beheerd: het deel na <code>opdracht=</code> in de
+            adresbalk als je de opdracht in Wies opent, bijvoorbeeld
+            <code>3f2b8c1e-…</code>. Rijen met een Wies-id komen als teamleden
+            bij die opdracht; de andere opdrachtkolommen op die rijen worden
+            genegeerd. Alle rijen van één project hebben hetzelfde Wies-id, of
+            geen. Een id dat Wies niet kent, is een fout.
           </td>
         </tr>
       </tbody>
@@ -414,9 +436,11 @@
         nieuwe plaatsingen aan en verwijdert plaatsingen die niet meer in het
         bestand staan. Een opdracht waarvan geen enkele plaatsing meer in het
         bestand staat, verdwijnt ook. Upload daarom altijd de volledige sheet,
-        niet alleen de nieuwe of gewijzigde rijen. Geïmporteerde opdrachten zijn
-        in Wies zelf niet te bewerken: wijzigingen doe je in de sheet, die je
-        daarna opnieuw uploadt. Accounts die een eerdere upload aanmaakte,
+        niet alleen de nieuwe of gewijzigde rijen. Geïmporteerde opdrachten en
+        plaatsingen zijn in Wies zelf niet te bewerken: wijzigingen doe je in de
+        sheet, die je daarna opnieuw uploadt. Een opdracht uit Wies (met een
+        Wies-id) verdwijnt nooit door een upload; alleen de plaatsingen uit de
+        sheet worden verwijderd. Accounts die een eerdere upload aanmaakte,
         blijven wel bestaan.
       </li>
       <li>

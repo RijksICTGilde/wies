@@ -181,6 +181,11 @@ def _services_initial(assignment):
                 "placement_end_date": effective_end,
                 "placement": placement,
                 "service": service,
+                # A member OTYS keeps on a Wies opdracht: read-only among editable
+                # ones. On an OTYS opdracht the whole team is, and says so once.
+                "external_source": (
+                    service.get_source_display() if assignment.is_wies_sourced and not service.is_wies_sourced else ""
+                ),
             }
         )
     rows.sort(key=lambda r: r["is_filled"])

@@ -294,7 +294,10 @@ The vocabulary is fixed and lives in `permission_engine.py`:
   `PLACED_ON_SERVICE` one on that dienst (the viewer's own placement), and neither is usable on the other's
   target, so a rule's target decides which of the two it can name. `all_of(A, B)` builds the relation
   that is both at once; "either of these" is two grants with the same holder.
-- **Conditions**: `WIES_SOURCED`, about the object rather than the viewer.
+- **Conditions**: `WIES_SOURCED`, about the object rather than the viewer. It
+  holds when the opdracht is Wies's and, for a dienst or plaatsing, that record
+  is too: a Wies opdracht can carry team members the OTYS import keeps, and those
+  stay read-only while the rest of the opdracht is edited in Wies.
 
 `label` and `grants` are mandatory keywords, so a right cannot be added without
 a row on the role page (`docs/roles.md`).
