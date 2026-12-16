@@ -28,6 +28,7 @@ from wies.core.roles import (
 from wies.core.services import role_matrix as role_matrix_rules
 from wies.core.services.assignments import find_duplicate_groups, merge_group
 from wies.core.services.events import create_event
+from wies.core.services.organizations import SYNC_ORGANIZATIONS_TIMEOUT_MINUTES
 from wies.core.services.tasks import create_task, get_latest_tasks, has_active_task
 from wies.rijksauth.services.usage import get_usage_stats
 
@@ -190,7 +191,7 @@ def staff_database(request):
                 create_task(
                     command="sync_organizations",
                     created_by=request.user,
-                    timeout_minutes=5,
+                    timeout_minutes=SYNC_ORGANIZATIONS_TIMEOUT_MINUTES,
                 )
                 messages.success(request, "Organisatiesynchronisatie is gestart")
 

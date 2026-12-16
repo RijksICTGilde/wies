@@ -7,11 +7,16 @@ skipped, not caught up.
 import datetime as dt
 import importlib
 import logging
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from django.utils import timezone
 
 from wies.core.services.tasks import TASK_COMMANDS, create_task, has_active_task
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from wies.core.management.task import TaskCommand
 
 logger = logging.getLogger(__name__)
 
@@ -140,11 +145,11 @@ class Scheduler:
 scheduler = Scheduler()
 
 
-def schedule(expression: str, *, timeout_minutes: int = 5):
+def schedule(expression: str, *, timeout_minutes: int = 5) -> Callable[[type[TaskCommand]], type[TaskCommand]]:
     """Class decorator: have db_worker queue this TaskCommand on a cron schedule (UTC)."""
     cron = Cron(expression)
 
-    def decorator(cls):
+    def decorator(cls: type[TaskCommand]) -> type[TaskCommand]:
         # Django names a command after its module.
         scheduler.add(cls.__module__.rsplit(".", 1)[-1], cron, timeout_minutes)
         return cls

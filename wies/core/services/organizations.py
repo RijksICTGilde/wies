@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 ORGANISATIES_OVERHEID_URL = "https://organisaties.overheid.nl/archive/exportOO.xml"
 ORGANISATIES_OVERHEID_HOST = "organisaties.overheid.nl"
 
+# Both the staff button and the nightly schedule queue the sync with this timeout.
+SYNC_ORGANIZATIONS_TIMEOUT_MINUTES = 5
+
 
 def validate_sync_url(url: str) -> None:
     """Reject a sync URL that is not https on organisaties.overheid.nl.
