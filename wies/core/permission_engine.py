@@ -15,7 +15,7 @@ permissions + ``@permission_required`` decorators, not duplicated here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -206,17 +206,12 @@ class Anyone(_Holder):
 
 @dataclass(frozen=True)
 class Grant(_Audience):
-    """One audience of a rule: a holder, the relation they need to the object, and
-    what the object has to be for this audience alone (a rule's ``requires`` holds
-    for every audience)."""
+    """One audience of a rule: a holder, and the relation they need to the object."""
 
     holder: _Holder
     scope: Scope = ANY
-    requires: _Condition | None = None
 
     def holds(self, user, obj, verb: Verb) -> bool:
-        if self.requires is not None and not self.requires.holds(obj):
-            return False
         return self.scope.predicate(user, obj, self) and self.holder.qualifies(user, obj, verb)
 
 
@@ -323,8 +318,7 @@ def has_permission_regardless_of_source(
             allowed = fn(user, obj)
         else:
             allowed = all(condition.holds(obj) for condition in fn.requires if condition is not WIES_SOURCED) and any(
-                (replace(grant, requires=None) if grant.requires is WIES_SOURCED else grant).holds(user, obj, fn.verb)
-                for grant in fn.grants
+                grant.holds(user, obj, fn.verb) for grant in fn.grants
             )
         if allowed:
             return True

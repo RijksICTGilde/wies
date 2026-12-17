@@ -215,9 +215,6 @@ class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
             ("Opdracht wijzigen", assignment, None),
             ("Teamlid wijzigen", service, None),
             ("Plaatsing wijzigen", placement, None),
-            ("Naam van een opdracht wijzigen", assignment, AssignmentEditables.name),
-            ("Opdrachtomschrijving wijzigen", assignment, AssignmentEditables.extra_info),
-            ("Taken wijzigen", service, ServiceEditables.description),
         ]
 
     def test_an_externally_managed_opdracht_refuses_every_rule_under_it(self):
@@ -248,7 +245,7 @@ class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
                 assert has_permission(Verb.UPDATE, obj, self.placed_user, field) is True
                 assert has_permission(Verb.UPDATE, obj, self.unrelated_user, field) is False
 
-    def test_its_own_business_manager_keeps_name_description_and_taken_up(self):
+    def test_any_business_manager_keeps_name_description_and_taken_up(self):
         Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
         assignment = Assignment.objects.get(pk=self.assignment.pk)
         service = Service.objects.get(pk=self.service.pk)
@@ -259,9 +256,8 @@ class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
             (service, ServiceEditables.description),
         ):
             with self.subTest(field=field.name):
-                assert has_permission(Verb.UPDATE, obj, self.owner_user, field) is True
-                assert has_permission(Verb.UPDATE, obj, self.admin_user, field) is False
-        assert has_permission(Verb.UPDATE, service, self.owner_user, ServiceEditables.skill) is False
+                assert has_permission(Verb.UPDATE, obj, self.admin_user, field) is True
+        assert has_permission(Verb.UPDATE, service, self.admin_user, ServiceEditables.skill) is False
 
     def test_every_rule_that_requires_the_source_is_watched_somewhere(self):
         """The two tests above reach exactly as far as ``_targets``, which is written
@@ -269,11 +265,7 @@ class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
         in production and unwatched here."""
         watched = {label for label, _obj, _field in self._targets()}
 
-        assert watched == {
-            rule.label
-            for rule in registered_rules().values()
-            if WIES_SOURCED in rule.requires or any(grant.requires is WIES_SOURCED for grant in rule.grants)
-        }
+        assert watched == {rule.label for rule in registered_rules().values() if WIES_SOURCED in rule.requires}
 
 
 class TheRoleNotOwnershipReachesTheDienstAndPlaatsingTest(_Setup):

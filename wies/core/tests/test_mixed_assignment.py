@@ -332,11 +332,6 @@ class SourceNotesTest(_MixedTeamCase):
         assert not has_permission(Verb.UPDATE, self.otys_service, self.bm)
         assert not has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.reader, services)
 
-    def test_a_grant_that_requires_wies_is_set_aside_too(self):
-        name = AssignmentEditables.name
-        assert has_permission_regardless_of_source(Verb.UPDATE, self.otys_assignment, self.bm, name)
-        assert not has_permission(Verb.UPDATE, self.otys_assignment, self.bm, name)
-
     def test_only_the_source_condition_is_set_aside(self):
         class _Never(_Condition):
             label = "nooit"

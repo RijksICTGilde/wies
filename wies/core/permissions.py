@@ -17,7 +17,6 @@ from wies.core.editables import (
 )
 from wies.core.models import AccessRequest, Assignment, Colleague, ContractPeriod, Placement, Service
 from wies.core.permission_engine import (
-    OWN,
     PLACED,
     PLACED_ON_SERVICE,
     SELF,
@@ -106,16 +105,15 @@ rule(
 
 # --- Field-level UPDATE rules -----------------------------------------------
 
-# On an opdracht from OTYS only its own Business Manager and whoever is placed keep
-# these up; the rest of it is kept in OTYS.
+# These a Business Manager and whoever is placed keep up on an opdracht from OTYS
+# too; the rest of such an opdracht is kept in OTYS.
 
 rule(
     UPDATE,
     AssignmentEditables.name,
     label="Naam van een opdracht wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
-        Grant(Role(ROLE_BUSINESS_MANAGER), OWN),
+        Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
     ],
 )
@@ -125,8 +123,7 @@ rule(
     AssignmentEditables.extra_info,
     label="Opdrachtomschrijving wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
-        Grant(Role(ROLE_BUSINESS_MANAGER), OWN),
+        Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
     ],
 )
@@ -136,8 +133,7 @@ rule(
     ServiceEditables.description,
     label="Taken wijzigen",
     grants=[
-        Grant(Role(ROLE_BUSINESS_MANAGER), requires=WIES_SOURCED),
-        Grant(Role(ROLE_BUSINESS_MANAGER), OWN),
+        Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED_ON_SERVICE),
     ],
 )

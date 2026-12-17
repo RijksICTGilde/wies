@@ -39,7 +39,7 @@ from wies.core.services.placements import (
     WARNING_COLUMN,
     create_assignments_from_xlsx,
 )
-from wies.core.tests.role_helpers import grant_business_manager, make_business_manager_user
+from wies.core.tests.role_helpers import make_business_manager_user
 
 User = get_user_model()
 
@@ -615,8 +615,8 @@ class SyncTest(ImportTestCase):
 
 
 class EditImportedOpdrachtTest(ImportTestCase):
-    """Through the edit views: the placed consultant keeps their own texts up on an
-    opdracht from OTYS, the Business Manager changes it in OTYS."""
+    """Through the edit views: on an opdracht from OTYS a Business Manager and the
+    placed consultant keep name, description and Taken up; the rest is kept in OTYS."""
 
     def setUp(self):
         super().setUp()
@@ -636,17 +636,15 @@ class EditImportedOpdrachtTest(ImportTestCase):
         self.assignment.refresh_from_db()
         assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Eigen woorden")
 
-    def test_its_business_manager_changes_name_and_description(self):
-        owner = grant_business_manager(self.assignment.owner.user)
-
-        response = self._edit_opdracht(owner, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
+    def test_a_business_manager_changes_name_and_description(self):
+        response = self._edit_opdracht(self.creator, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
 
         assert response.status_code == 204
         self.assignment.refresh_from_db()
         assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Eigen woorden")
 
-    def test_its_business_manager_gets_taken_wijzigen_on_a_member_row(self):
-        self.client.force_login(grant_business_manager(self.assignment.owner.user))
+    def test_a_business_manager_gets_taken_wijzigen_on_a_member_row(self):
+        self.client.force_login(self.creator)
 
         body = self.client.get(
             reverse("home"),
@@ -657,8 +655,8 @@ class EditImportedOpdrachtTest(ImportTestCase):
         assert 'text="Taken wijzigen"' in body
         assert "Teamlid wijzigen" not in body
 
-    def test_its_business_manager_saves_only_the_taken(self):
-        self.client.force_login(grant_business_manager(self.assignment.owner.user))
+    def test_a_business_manager_saves_only_the_taken(self):
+        self.client.force_login(self.creator)
         sheet = self.client.get(
             reverse("home"),
             {"opdracht": self.assignment.public_id, "bewerken": self.placement.service.public_id},
@@ -675,8 +673,10 @@ class EditImportedOpdrachtTest(ImportTestCase):
         service = Service.objects.get()
         assert (service.description, service.skill.name) == ("Door de BM", "Developer")
 
-    def test_another_business_manager_is_refused(self):
-        response = self._edit_opdracht(self.creator, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
+    def test_someone_else_is_refused(self):
+        outsider = User.objects.create_user(email="buiten@rijksoverheid.nl")
+
+        response = self._edit_opdracht(outsider, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
 
         assert response.status_code == 403
         self.assignment.refresh_from_db()

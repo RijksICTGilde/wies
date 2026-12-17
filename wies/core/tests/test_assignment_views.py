@@ -247,18 +247,20 @@ class AssignmentEditAttributeTest(TestCase):
         assert self.assignment.name == "Test Assignment"
 
     def test_external_source_assignment_not_editable_even_with_permission(self):
-        """External-source (otys_iir) assignments are read-only even with permission."""
+        """On an external-source (otys_iir) assignment the fields beyond name and
+        description stay read-only, even with permission."""
         self.client.force_login(self.user_with_permission)
 
+        owner_id = self.external_assignment.owner_id
         response = self.client.post(
-            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "name"]),
-            {"name": "Attempted Update"},
+            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "owner"]),
+            {"owner": ""},
         )
 
         assert response.status_code == 200
         self.assertContains(response, "geen rechten")
         self.external_assignment.refresh_from_db()
-        assert self.external_assignment.name == "External Assignment"
+        assert self.external_assignment.owner_id == owner_id
 
     def test_a_bdm_can_edit_assignment_owner(self):
         """A Business Manager can edit an assignment they don't own (#392)."""
@@ -311,22 +313,23 @@ class AssignmentEditAttributeTest(TestCase):
         assert self.assignment.name != "Attempted Update"
 
     def test_a_bdm_cannot_edit_external_source_assignment(self):
-        """A Business Manager cannot edit non-wies-sourced assignments: the
-        ``_is_wies_sourced`` gate runs before the role branch."""
+        """A Business Manager keeps a non-wies-sourced assignment's Business Manager
+        to OTYS: the ``_is_wies_sourced`` gate runs before the role branch."""
         admin_user = grant_business_manager(
             User.objects.create_user(email="opdrachtbeheer@rijksoverheid.nl", first_name="O", last_name="B")
         )
         self.client.force_login(admin_user)
 
+        owner_id = self.external_assignment.owner_id
         response = self.client.post(
-            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "name"]),
-            {"name": "Attempted Update"},
+            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "owner"]),
+            {"owner": ""},
         )
 
         assert response.status_code == 200
         self.assertContains(response, "geen rechten")
         self.external_assignment.refresh_from_db()
-        assert self.external_assignment.name == "External Assignment"
+        assert self.external_assignment.owner_id == owner_id
 
     # ========== Name Field Validation Tests ==========
 
