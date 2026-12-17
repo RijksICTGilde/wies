@@ -200,9 +200,9 @@ def visible_service_rows(assignment, request) -> list[dict]:
     and Business Managers see it, flagged ``historical`` with a label and privacy
     note.
 
-    ``can_edit_role`` marks the row of a placed viewer: the consultant keeps the
-    description of their own role from the team list ("Taken wijzigen"
-    in the row menu). The hours are not theirs to keep: those
+    ``can_edit_role`` marks a row whose Taken the viewer keeps without editing the
+    team member: their own, or any on an OTYS opdracht they are Business Manager of
+    ("Taken wijzigen" in the row menu). The hours are not theirs to keep: those
     follow the assignment's edit rights, like the role itself.
 
     ``show_hours`` gates the hours of a placed row (``can_view_role_hours``); an
@@ -228,11 +228,11 @@ def visible_service_rows(assignment, request) -> list[dict]:
             visible.append(row)
             continue
         row["panel_url"] = _panel_query(collega=placement.colleague.public_id, uitgeklapt=row["assignment_public_id"])
-        # Only the viewer's own row can qualify, so the rule (a query) runs for
-        # that one and not for every member of the team.
+        # Only the viewer's own rows and their own opdracht qualify, so the rule
+        # (a query) runs for those and not for every member of every team.
         row["can_edit_role"] = (
             viewer is not None
-            and placement.colleague_id == viewer.id
+            and viewer.id in (placement.colleague_id, assignment.owner_id)
             and has_permission(Verb.UPDATE, row["service"], request.user, ServiceEditables.description)
         )
         row["show_hours"] = can_view_role_hours(request.user, placement)

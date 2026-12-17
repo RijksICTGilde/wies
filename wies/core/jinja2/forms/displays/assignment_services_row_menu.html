@@ -9,10 +9,10 @@
 {% if row_can_edit %}
   <nldd-menu-item text="{{ 'Mijn rol wijzigen' if row.is_viewer else ('Teamlid wijzigen' if pl else 'Aanvraag wijzigen') }}" icon="edit" hx-get="{{ row.edit_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
 {% endif %}
-{# The placed consultant's own row: the description sheet, a child of this
-   panel. A team editor already has the fuller item above. #}
+{# The Taken sheet, a child of this panel: on the viewer's own row, or for the
+   Business Manager on an OTYS row. A team editor already has the fuller item above. #}
 {% if pl and row.can_edit_role and not row_can_edit %}
-  <nldd-menu-item text="Mijn taken wijzigen" icon="edit" hx-get="{{ row.edit_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
+  <nldd-menu-item text="{{ 'Mijn taken wijzigen' if row.is_viewer else 'Taken wijzigen' }}" icon="edit" hx-get="{{ row.edit_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
 {% endif %}
 {% if pl %}
   <nldd-menu-item text="{{ 'Mijn profiel bekijken' if row.is_viewer else 'Profiel bekijken' }}" icon="user" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>

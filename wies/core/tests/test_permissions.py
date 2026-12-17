@@ -167,9 +167,9 @@ class BdmCanEditAnyAssignmentTest(_Setup):
     def test_a_bdm_can_delete_assignment(self):
         assert has_permission(Verb.DELETE, self.assignment, self.admin_user) is True
 
-    def test_a_bdm_cannot_delete_external_assignment(self):
+    def test_a_bdm_can_delete_external_assignment(self):
         ext = Assignment.objects.create(name="X", owner=self.owner, source="otys_iir")
-        assert has_permission(Verb.DELETE, ext, self.admin_user) is False
+        assert has_permission(Verb.DELETE, ext, self.admin_user) is True
 
     def test_a_bdm_can_update_service(self):
         assert has_permission(Verb.UPDATE, self.service, self.admin_user) is True
@@ -248,13 +248,26 @@ class ExternalOpdrachtIsReadOnlyDownTheChainTest(_Setup):
                 assert has_permission(Verb.UPDATE, obj, self.placed_user, field) is True
                 assert has_permission(Verb.UPDATE, obj, self.unrelated_user, field) is False
 
+    def test_its_own_business_manager_keeps_name_description_and_taken_up(self):
+        Assignment.objects.filter(pk=self.assignment.pk).update(source="otys_iir")
+        assignment = Assignment.objects.get(pk=self.assignment.pk)
+        service = Service.objects.get(pk=self.service.pk)
+
+        for obj, field in (
+            (assignment, AssignmentEditables.name),
+            (assignment, AssignmentEditables.extra_info),
+            (service, ServiceEditables.description),
+        ):
+            with self.subTest(field=field.name):
+                assert has_permission(Verb.UPDATE, obj, self.owner_user, field) is True
+                assert has_permission(Verb.UPDATE, obj, self.admin_user, field) is False
+        assert has_permission(Verb.UPDATE, service, self.owner_user, ServiceEditables.skill) is False
+
     def test_every_rule_that_requires_the_source_is_watched_somewhere(self):
         """The two tests above reach exactly as far as ``_targets``, which is written
         out by hand: a rule that starts requiring ``WIES_SOURCED`` would be read-only
         in production and unwatched here."""
-        # ``_targets`` only asks UPDATE; the DELETE rule is watched by
-        # ``BdmCanEditAnyAssignmentTest::test_a_bdm_cannot_delete_external_assignment``.
-        watched = {label for label, _obj, _field in self._targets()} | {"Opdracht verwijderen"}
+        watched = {label for label, _obj, _field in self._targets()}
 
         assert watched == {
             rule.label

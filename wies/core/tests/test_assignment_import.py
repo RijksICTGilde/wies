@@ -39,7 +39,7 @@ from wies.core.services.placements import (
     WARNING_COLUMN,
     create_assignments_from_xlsx,
 )
-from wies.core.tests.role_helpers import make_business_manager_user
+from wies.core.tests.role_helpers import grant_business_manager, make_business_manager_user
 
 User = get_user_model()
 
@@ -636,7 +636,46 @@ class EditImportedOpdrachtTest(ImportTestCase):
         self.assignment.refresh_from_db()
         assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Eigen woorden")
 
-    def test_business_manager_is_refused(self):
+    def test_its_business_manager_changes_name_and_description(self):
+        owner = grant_business_manager(self.assignment.owner.user)
+
+        response = self._edit_opdracht(owner, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
+
+        assert response.status_code == 204
+        self.assignment.refresh_from_db()
+        assert (self.assignment.name, self.assignment.extra_info) == ("Wies 2.0", "Eigen woorden")
+
+    def test_its_business_manager_gets_taken_wijzigen_on_a_member_row(self):
+        self.client.force_login(grant_business_manager(self.assignment.owner.user))
+
+        body = self.client.get(
+            reverse("home"),
+            {"opdracht": self.assignment.public_id},
+            headers={"HX-Request": "true", "HX-Target": "side-panel-content"},
+        ).content.decode()
+
+        assert 'text="Taken wijzigen"' in body
+        assert "Teamlid wijzigen" not in body
+
+    def test_its_business_manager_saves_only_the_taken(self):
+        self.client.force_login(grant_business_manager(self.assignment.owner.user))
+        sheet = self.client.get(
+            reverse("home"),
+            {"opdracht": self.assignment.public_id, "bewerken": self.placement.service.public_id},
+            headers={"HX-Request": "true", "HX-Target": "side-panel-content"},
+        )
+
+        response = self.client.post(
+            reverse("placement-edit", args=[self.placement.public_id]) + "?veld=skill",
+            {"description": "Door de BM", "skill": str(Skill.objects.create(name="Architect").public_id)},
+        )
+
+        self.assertContains(sheet, "Taken wijzigen")
+        assert response.status_code == 204
+        service = Service.objects.get()
+        assert (service.description, service.skill.name) == ("Door de BM", "Developer")
+
+    def test_another_business_manager_is_refused(self):
         response = self._edit_opdracht(self.creator, {"name": "Wies 2.0", "extra_info": "Eigen woorden"})
 
         assert response.status_code == 403
