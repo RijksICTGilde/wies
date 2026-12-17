@@ -4,6 +4,10 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
+- tbd
+
+## 2026-12-17
+
 - 923: a Wies opdracht can get team members from OTYS: the opdracht import adds rows with an "Opdracht - Wies-id" to that opdracht
 - 923: "Wordt beheerd in OTYS" and "Beheerd in OTYS" on a team or aanvraag now only show to whoever would otherwise edit it (the Business Manager), and on a consultant's own row
 - 921: rows of one project-id with different opdracht details (name, description, business manager, opdrachtgever 1) no longer skip the project: the first row that fills in a detail decides it, and the downloadable file marks the differing rows in a "Waarschuwing" column
