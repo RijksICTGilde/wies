@@ -243,7 +243,7 @@ class MixedPermissionTest(_MixedTeamCase):
         assert has_permission(Verb.UPDATE, self.wies_service, self.consultant_user, description)
         assert has_permission(Verb.UPDATE, self.otys_service, self.consultant_user, description)
 
-    def test_otys_member_cannot_be_edited_or_deleted(self):
+    def test_otys_member_cannot_be_edited_but_can_be_deleted(self):
         edit = self.client.post(
             reverse("assignment-member-edit", args=[self.assignment.public_id]),
             {
@@ -258,8 +258,8 @@ class MixedPermissionTest(_MixedTeamCase):
         )
 
         assert edit.status_code == 403
-        assert delete.status_code == 403
-        assert Service.objects.filter(pk=self.otys_service.pk).exists()
+        assert delete.status_code == 204
+        assert not Service.objects.filter(pk=self.otys_service.pk).exists()
 
     def test_wies_member_can_still_be_deleted_and_added(self):
         delete = self.client.post(
@@ -277,14 +277,13 @@ class MixedPermissionTest(_MixedTeamCase):
     def test_panel_marks_the_otys_members(self):
         body = self.client.get(reverse("home"), {"opdracht": self.assignment.public_id}, headers=self.HX)
 
-        self.assertContains(body, "Deels beheerd in OTYS")
+        self.assertNotContains(body, "Deels beheerd in OTYS")
         self.assertContains(body, "</nldd-icon>Beheerd in OTYS", count=1)
-        self.assertContains(
-            body, reverse("assignment-member-delete", args=[self.assignment.public_id, self.wies_service.public_id])
-        )
-        self.assertNotContains(
-            body, reverse("assignment-member-delete", args=[self.assignment.public_id, self.otys_service.public_id])
-        )
+        for service in (self.wies_service, self.otys_service):
+            self.assertContains(
+                body, reverse("assignment-member-delete", args=[self.assignment.public_id, service.public_id])
+            )
+        self.assertContains(body, "komt uit OTYS: haal het daar ook weg", count=1)
 
     def test_otys_member_sheet_does_not_open(self):
         body = self.client.get(
@@ -357,9 +356,8 @@ class SourceNotesTest(_MixedTeamCase):
         otys = self._panel(self.bm, opdracht=self.otys_assignment.public_id)
         request = self._panel(self.bm, aanvraag=self.otys_request.public_id)
 
-        assert "Deels beheerd in OTYS" in mixed
         assert "</nldd-icon>Beheerd in OTYS" in mixed
-        assert "Wordt beheerd in OTYS" in otys
+        assert "Wordt beheerd in OTYS" not in otys
         assert "Wordt beheerd in OTYS. Wijzigen kan alleen daar." in request
 
     def test_someone_without_the_right_sees_no_notes(self):

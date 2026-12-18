@@ -431,15 +431,16 @@ class SyncTest(ImportTestCase):
         assert (assignment.name, assignment.extra_info) == ("Nieuwe naam", "Aangevuld door de consultant")
         assert (assignment.source_name, assignment.source_description) == ("Nieuwe naam", "Consultantportaal")
 
-    def test_a_change_in_otys_wins_over_an_edit_in_wies(self):
-        """So a Business Manager corrects a text in OTYS, where they keep the opdracht."""
+    def test_an_edit_in_wies_outlives_a_change_in_otys(self):
+        """Once someone wrote it in Wies it is theirs: an upload never overwrites it."""
         self.run_import(_csv({}))
-        Assignment.objects.update(name="Fout", extra_info="Ook fout")
+        Assignment.objects.update(name="Wies 2.0", extra_info="Door de consultant")
 
-        self.run_import(_csv({PROJECT_ID: "Wies", "Opdracht - omschrijving": "Verbeterd"}))
+        self.run_import(_csv({PROJECT_ID: "Wies", "Opdracht - omschrijving": "Anders in OTYS"}))
 
         assignment = Assignment.objects.get()
-        assert (assignment.name, assignment.extra_info) == ("Fout", "Verbeterd")
+        assert (assignment.name, assignment.extra_info) == ("Wies 2.0", "Door de consultant")
+        assert assignment.source_description == "Anders in OTYS"
 
     def test_an_empty_cell_clears_an_unchanged_description(self):
         self.run_import(_csv({}))
@@ -525,39 +526,22 @@ class SyncTest(ImportTestCase):
 
         assert Service.objects.get().description == "Mijn taken"
 
-    def test_taken_leave_with_the_consultant(self):
-        """Not on to whoever follows on the plaatsing-id: they are the consultant's own words."""
+    def test_taken_stay_with_the_plaatsing_when_the_consultant_changes(self):
         self.run_import(_csv({}))
-        Service.objects.update(description="Taken van Carl")
+        Service.objects.update(description="Bouwt de import")
 
         self.run_import(_csv({"Consultant - email": "dina@rijksoverheid.nl", "Consultant - Voornaam": "Dina"}))
 
-        assert Service.objects.get().description == ""
+        assert Service.objects.get().description == "Bouwt de import"
 
-    def test_taken_leave_when_the_plaatsing_becomes_an_aanvraag(self):
-        self.run_import(_csv({}))
-        Service.objects.update(description="Taken van Carl")
-
-        self.run_import(_csv(NO_CONSULTANT))
-
-        assert Service.objects.get().description == ""
-
-    def test_taken_follow_the_consultant_to_a_new_plaatsing_id(self):
+    def test_a_new_plaatsing_id_starts_without_taken(self):
         self.run_import(_csv({PLACEMENT_ID: "A"}))
         Service.objects.update(description="Mijn taken")
 
         self.run_import(_csv({PLACEMENT_ID: "B"}))
 
         service = Service.objects.get()
-        assert (service.source_id, service.description) == ("B", "Mijn taken")
-
-    def test_taken_of_a_dropped_plaatsing_go_to_no_one_else(self):
-        self.run_import(_csv({PLACEMENT_ID: "A"}))
-        Service.objects.update(description="Taken van Carl")
-
-        self.run_import(_csv({PLACEMENT_ID: "B", "Consultant - email": "dina@rijksoverheid.nl"}))
-
-        assert Service.objects.get().description == ""
+        assert (service.source_id, service.description) == ("B", "")
 
     def test_open_request_gets_a_consultant_and_back(self):
         self.run_import(_csv(NO_CONSULTANT))

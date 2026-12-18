@@ -215,7 +215,8 @@
         (item.dataset.memberName || "Dit teamlid") +
           " wordt uit het team van " +
           (dialog.dataset.assignmentName || "deze opdracht") +
-          " verwijderd.",
+          " verwijderd." +
+          (item.dataset.deleteNote ? " " + item.dataset.deleteNote : ""),
       );
       dialog.dataset.deleteUrl = item.dataset.deleteUrl || "";
       if (dialog.show) dialog.show();

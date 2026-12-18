@@ -159,19 +159,6 @@
     <nldd-title size="display-4">
     <h2>Team</h2>
     </nldd-title>
-    {# Only for whoever would otherwise edit the team: to anyone else it explains nothing. #}
-    {% if not panel_data.show_source_notes %}
-    {% elif panel_data.team_external_source %}
-      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
-      <nldd-rich-text>
-      <p>Wordt beheerd in {{ panel_data.team_external_source }}.</p>
-      </nldd-rich-text>
-    {% elif panel_data.team_partly_external %}
-      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
-      <nldd-rich-text>
-      <p>Deels beheerd in OTYS: die teamleden wijzig je in OTYS.</p>
-      </nldd-rich-text>
-    {% endif %}
     {# The "Toevoegen" action. Limited-visibility is flagged per placement on its
        own row (an eye chip beside the period), not once for the whole team. #}
     {% if panel_data.user_can_edit_team %}

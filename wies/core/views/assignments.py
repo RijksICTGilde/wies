@@ -707,9 +707,6 @@ def assignment_member_delete_view(request, public_id, service_public_id):
     # visibility rules is as unreachable for deletion as it is for the sheet;
     # a foreign id 404s rather than emitting a no-op audit event.
     service = visible_service_or_404(assignment, request, service_public_id)
-    # A team member the OTYS import keeps is read-only, even on a Wies opdracht.
-    if not service.is_wies_sourced:
-        return HttpResponseForbidden()
 
     with member_audit_event(request, assignment):
         service.delete()
