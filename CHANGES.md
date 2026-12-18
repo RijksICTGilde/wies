@@ -5,6 +5,9 @@ This files lists the changes during the lifetime of this project.
 ## unreleased
 
 - 920: (migration) consultants and Business Managers can edit the name, description and Taken of opdrachten from the OTYS upload; once changed in Wies, a re-upload leaves the name or description alone. Any Business Manager can delete an OTYS opdracht, and remove OTYS team members from a Wies opdracht (both return with the next upload if still in the file). Opdrachten from OTYS show their Updates tab, and the team notes "Wordt beheerd in OTYS" and "Deels beheerd in OTYS" are gone; the lock on each OTYS row of a Wies opdracht remains
+
+## 2026-12-17
+
 - 923: a Wies opdracht can get team members from OTYS: the opdracht import adds rows with an "Opdracht - Wies-id" to that opdracht
 - 923: "Wordt beheerd in OTYS" and "Beheerd in OTYS" on a team or aanvraag now only show to whoever would otherwise edit it (the Business Manager), and on a consultant's own row
 - 921: rows of one project-id with different opdracht details (name, description, business manager, opdrachtgever 1) no longer skip the project: the first row that fills in a detail decides it, and the downloadable file marks the differing rows in a "Waarschuwing" column
