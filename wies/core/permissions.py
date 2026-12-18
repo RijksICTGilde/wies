@@ -97,7 +97,6 @@ rule(
     DELETE,
     Assignment,
     label="Opdracht verwijderen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
     ],
@@ -106,11 +105,13 @@ rule(
 
 # --- Field-level UPDATE rules -----------------------------------------------
 
+# These a Business Manager and whoever is placed keep up on an opdracht from OTYS
+# too; the rest of such an opdracht is kept in OTYS.
+
 rule(
     UPDATE,
     AssignmentEditables.name,
     label="Naam van een opdracht wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
@@ -121,7 +122,6 @@ rule(
     UPDATE,
     AssignmentEditables.extra_info,
     label="Opdrachtomschrijving wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED),
@@ -132,7 +132,6 @@ rule(
     UPDATE,
     ServiceEditables.description,
     label="Taken wijzigen",
-    requires=WIES_SOURCED,
     grants=[
         Grant(Role(ROLE_BUSINESS_MANAGER)),
         Grant(Anyone(), PLACED_ON_SERVICE),
