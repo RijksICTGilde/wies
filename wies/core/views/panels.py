@@ -75,11 +75,6 @@ def build_assignment_panel_data(assignment, request):
         "close_url": build_close_url(request),
         "assignment": assignment,
         "team_rows": team_rows,
-        # Same human label as the "Externe bron" row, so the intro says "OTYS",
-        # not the raw key "otys_iir".
-        "team_external_source": external_source(assignment),
-        # A Wies opdracht with members the OTYS import keeps: each such row says so.
-        "team_partly_external": assignment.is_wies_sourced and assignment.has_otys_services,
         "user_can_edit": bool(assignment_edit_specs(assignment, request.user)),
         "user_can_delete": has_permission(Verb.DELETE, assignment, request.user),
         "user_can_edit_team": has_permission(Verb.UPDATE, assignment, request.user, AssignmentEditables.services),
@@ -88,7 +83,6 @@ def build_assignment_panel_data(assignment, request):
         "show_source_notes": has_permission_regardless_of_source(
             Verb.UPDATE, assignment, request.user, AssignmentEditables.services
         ),
-        "show_updates_tab": assignment.source != "otys_iir",
         "organization_count": assignment.organization_relations.count(),
         # Read-only display context: per-field inline edit was replaced by the
         # edit child sheet, so the panel shows values directly.

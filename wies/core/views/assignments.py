@@ -485,6 +485,14 @@ def assignment_import_errors(request):
     return response
 
 
+def _otys_delete_note(assignment) -> str:
+    if not assignment.is_wies_sourced:
+        return " De opdracht komt uit OTYS: haal hem daar ook weg, anders komt hij bij de volgende upload terug."
+    if assignment.has_otys_services:
+        return " De teamleden uit OTYS verdwijnen ook; de volgende OTYS-import zet ze terug als losse opdracht."
+    return ""
+
+
 def assignment_delete(request, public_id):
     assignment = get_object_or_404(Assignment, public_id=public_id)
     if not has_permission(Verb.DELETE, assignment, request.user):
@@ -498,13 +506,7 @@ def assignment_delete(request, public_id):
                 "dialog_text": "Opdracht verwijderen?",
                 "dialog_supporting": (
                     f"Weet je zeker dat je opdracht '{assignment.name}' wilt verwijderen? "
-                    "Verwijderen is permanent en niet terug te draaien."
-                    + (
-                        " De teamleden uit OTYS verdwijnen ook; de volgende OTYS-import"
-                        " zet ze terug als losse opdracht."
-                        if assignment.has_otys_services
-                        else ""
-                    )
+                    "Verwijderen is permanent en niet terug te draaien." + _otys_delete_note(assignment)
                 ),
                 "confirm_label": "Verwijder opdracht",
                 "cancel_label": "Behoud opdracht",
@@ -705,9 +707,6 @@ def assignment_member_delete_view(request, public_id, service_public_id):
     # visibility rules is as unreachable for deletion as it is for the sheet;
     # a foreign id 404s rather than emitting a no-op audit event.
     service = visible_service_or_404(assignment, request, service_public_id)
-    # A team member the OTYS import keeps is read-only, even on a Wies opdracht.
-    if not service.is_wies_sourced:
-        return HttpResponseForbidden()
 
     with member_audit_event(request, assignment):
         service.delete()

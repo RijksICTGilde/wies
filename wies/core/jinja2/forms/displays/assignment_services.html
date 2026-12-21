@@ -20,13 +20,15 @@ as a lock with text among the row's meta items. #}
   <nldd-list appearance="box-tinted">
   {% for row in value %}
     {% set row_can_edit = user_can_edit and not row.external_source %}
+    {# An OTYS member can still leave the team; the next upload brings it back. #}
+    {% set row_can_delete = user_can_edit %}
     {# Explains the missing menu, so only to a would-be editor, or on the viewer's own row. #}
     {% set row_source_note = row.external_source and (show_source_notes or row.is_viewer) %}
     {% if row.colleague %}
       {% set pl = row.placement %}
       {% set svc = row.service %}
       {% set member_name = row.colleague.name %}
-      {% set has_actions = row_can_edit or row.can_edit_role %}
+      {% set has_actions = row_can_delete or row.can_edit_role %}
       <nldd-list-item {% if not has_actions %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
       <nldd-cell>
       <nldd-avatar size="40" name="{{ row.colleague.name }}" decorative></nldd-avatar>
@@ -92,7 +94,7 @@ as a lock with text among the row's meta items. #}
       {# The row opens the aanvraag panel, as a placement row opens the person.
          Only without a menu: the menu is its own click target, and a row link
          around it would swallow it (see the has_actions branch above). #}
-      <nldd-list-item {% if not row_can_edit %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
+      <nldd-list-item {% if not row_can_delete %}href="{{ row.panel_url }}" hx-get="{{ row.panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"{% endif %}>
       <nldd-cell>
       {# No name: the text-document icon reads as a request, not as a person. #}
       <nldd-avatar size="40" icon="text-document" decorative></nldd-avatar>
@@ -105,7 +107,7 @@ as a lock with text among the row's meta items. #}
          as the name is on a person's row. htmx cancels the anchor's own
          navigation. #}
       <p>
-        {% if row_can_edit %}
+        {% if row_can_delete %}
           <a class="wies-quiet-link"
              href="{{ row.panel_url }}"
              hx-get="{{ row.panel_url }}"
@@ -131,7 +133,7 @@ as a lock with text among the row's meta items. #}
       {% endif %}
       </nldd-text-cell>
       <nldd-spacer-cell size="8"></nldd-spacer-cell>
-      {% if row_can_edit %}
+      {% if row_can_delete %}
         {% include "forms/displays/assignment_services_row_menu.html" %}
       {% else %}
         {# Decorative: the whole row is the link to the aanvraag. #}
