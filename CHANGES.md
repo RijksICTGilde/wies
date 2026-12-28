@@ -4,7 +4,7 @@ This files lists the changes during the lifetime of this project.
 
 ## unreleased
 
-- tbd
+- 920: (migration) consultants and Business Managers can edit the name, description and Taken of opdrachten from the OTYS upload; once changed in Wies, a re-upload leaves the name or description alone. Any Business Manager can delete an OTYS opdracht, and remove OTYS team members from a Wies opdracht (both return with the next upload if still in the file). Opdrachten from OTYS show their Updates tab, and the team notes "Wordt beheerd in OTYS" and "Deels beheerd in OTYS" are gone; the lock on each OTYS row of a Wies opdracht remains
 
 ## 2026-12-17
 

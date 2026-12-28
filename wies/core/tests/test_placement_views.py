@@ -2498,7 +2498,7 @@ class PrivacyNoteSurfacesTest(TestCase):
         self.assignment.source = "otys_iir"
         self.assignment.save(update_fields=["source"])
         body = self._panel()
-        assert "Wordt beheerd in" in body
+        assert "Externe bron" in body
         assert 'text="Afgelopen"' in body
         assert f'<nldd-tooltip text="{PRIVACY_BM}" timing="instant">' in body
 

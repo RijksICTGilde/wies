@@ -32,37 +32,33 @@
   <h2 id="panel-title" tabindex="-1">{{ panel_data.assignment.name }}</h2>
   </nldd-title>
   <nldd-spacer size="8" direction="vertical"></nldd-spacer>
-  {% if panel_data.show_updates_tab or panel_data.user_can_edit or panel_data.user_can_delete %}
-    <nldd-toolbar accessible-label="Opdracht">
-    {% if panel_data.show_updates_tab %}
-      {# Higher priority than the buttons: the tabs are this panel's navigation
-      and have no sensible equivalent in the overflow menu. #}
-      <nldd-toolbar-item slot="start" priority="1">
-      <nldd-tab-bar variant="text" accessible-label="Opdrachtdetails" data-side-panel-tabs>
-      <nldd-tab-bar-item current text="Gegevens" data-tab-panel="tab-panel-gegevens"></nldd-tab-bar-item>
-      <nldd-tab-bar-item text="Updates" data-tab-panel="tab-panel-updates" hx-get="{{ url('assignment-events-partial', args=[panel_data.assignment.public_id]) }}" hx-target="#tab-panel-updates" hx-swap="innerHTML"></nldd-tab-bar-item>
-      </nldd-tab-bar>
-      </nldd-toolbar-item>
-    {% endif %}
-    {# Each item pairs a visible button (click) with a slot="overflow" item that
-       needs hx-trigger="select", because the overflow menu clicks a clone. #}
-    {% if panel_data.user_can_edit %}
-      <nldd-toolbar-item slot="end">
-      <nldd-icon-button icon="edit" text="Gegevens wijzigen" hx-get="{{ panel_data.edit_panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
-      <nldd-menu-item slot="overflow" text="Gegevens wijzigen" icon="edit" hx-get="{{ panel_data.edit_panel_url }}" hx-trigger="select" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
-      </nldd-toolbar-item>
-    {% endif %}
-    {% if panel_data.user_can_delete %}
-      {# priority="-1": delete moves to the overflow menu first, so editing (the
-         most common action) stays visible when space is tight. #}
-      <nldd-toolbar-item slot="end" priority="-1">
-      <nldd-icon-button appearance="destructive" icon="delete" text="Opdracht verwijderen" hx-get="{{ url('assignment-delete', args=[panel_data.assignment.public_id]) }}" hx-target="#assignmentDeleteModal" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
-      <nldd-menu-item slot="overflow" text="Opdracht verwijderen" icon="delete" destructive hx-get="{{ url('assignment-delete', args=[panel_data.assignment.public_id]) }}" hx-trigger="select" hx-target="#assignmentDeleteModal" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
-      </nldd-toolbar-item>
-    {% endif %}
-    </nldd-toolbar>
-    <nldd-spacer size="12" direction="vertical"></nldd-spacer>
+  <nldd-toolbar accessible-label="Opdracht">
+  {# Higher priority than the buttons: the tabs are this panel's navigation
+  and have no sensible equivalent in the overflow menu. #}
+  <nldd-toolbar-item slot="start" priority="1">
+  <nldd-tab-bar variant="text" accessible-label="Opdrachtdetails" data-side-panel-tabs>
+  <nldd-tab-bar-item current text="Gegevens" data-tab-panel="tab-panel-gegevens"></nldd-tab-bar-item>
+  <nldd-tab-bar-item text="Updates" data-tab-panel="tab-panel-updates" hx-get="{{ url('assignment-events-partial', args=[panel_data.assignment.public_id]) }}" hx-target="#tab-panel-updates" hx-swap="innerHTML"></nldd-tab-bar-item>
+  </nldd-tab-bar>
+  </nldd-toolbar-item>
+  {# Each item pairs a visible button (click) with a slot="overflow" item that
+     needs hx-trigger="select", because the overflow menu clicks a clone. #}
+  {% if panel_data.user_can_edit %}
+    <nldd-toolbar-item slot="end">
+    <nldd-icon-button icon="edit" text="Gegevens wijzigen" hx-get="{{ panel_data.edit_panel_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
+    <nldd-menu-item slot="overflow" text="Gegevens wijzigen" icon="edit" hx-get="{{ panel_data.edit_panel_url }}" hx-trigger="select" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
+    </nldd-toolbar-item>
   {% endif %}
+  {% if panel_data.user_can_delete %}
+    {# priority="-1": delete moves to the overflow menu first, so editing (the
+       most common action) stays visible when space is tight. #}
+    <nldd-toolbar-item slot="end" priority="-1">
+    <nldd-icon-button appearance="destructive" icon="delete" text="Opdracht verwijderen" hx-get="{{ url('assignment-delete', args=[panel_data.assignment.public_id]) }}" hx-target="#assignmentDeleteModal" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
+    <nldd-menu-item slot="overflow" text="Opdracht verwijderen" icon="delete" destructive hx-get="{{ url('assignment-delete', args=[panel_data.assignment.public_id]) }}" hx-trigger="select" hx-target="#assignmentDeleteModal" hx-swap="innerHTML" hx-push-url="false"></nldd-menu-item>
+    </nldd-toolbar-item>
+  {% endif %}
+  </nldd-toolbar>
+  <nldd-spacer size="12" direction="vertical"></nldd-spacer>
   <div id="tab-panel-gegevens">
     {% set _base_url = current_page_path(request) %}
     <nldd-list appearance="box-tinted" accessible-label="Opdrachtgegevens">
@@ -163,19 +159,6 @@
     <nldd-title size="display-4">
     <h2>Team</h2>
     </nldd-title>
-    {# Only for whoever would otherwise edit the team: to anyone else it explains nothing. #}
-    {% if not panel_data.show_source_notes %}
-    {% elif panel_data.team_external_source %}
-      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
-      <nldd-rich-text>
-      <p>Wordt beheerd in {{ panel_data.team_external_source }}.</p>
-      </nldd-rich-text>
-    {% elif panel_data.team_partly_external %}
-      <nldd-spacer size="4" direction="vertical"></nldd-spacer>
-      <nldd-rich-text>
-      <p>Deels beheerd in OTYS: die teamleden wijzig je in OTYS.</p>
-      </nldd-rich-text>
-    {% endif %}
     {# The "Toevoegen" action. Limited-visibility is flagged per placement on its
        own row (an eye chip beside the period), not once for the whole team. #}
     {% if panel_data.user_can_edit_team %}
@@ -210,8 +193,6 @@
       <div id="assignmentDeleteModal"></div>
     {% endif %}
   </div>
-  {% if panel_data.show_updates_tab %}
-    <div id="tab-panel-updates" hidden></div>
-  {% endif %}
+  <div id="tab-panel-updates" hidden></div>
   </nldd-simple-section>
 {% endif %}

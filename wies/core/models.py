@@ -249,6 +249,10 @@ class Assignment(models.Model):
     extra_info = models.TextField(blank=True, max_length=5000)
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES)
     source_id = models.CharField(blank=True)
+    # What the upload gave last, next to the name and description everyone sees: those
+    # follow the upload until someone changes them in Wies (see the opdracht import).
+    source_name = models.CharField("Naam in de bron", max_length=200, blank=True)
+    source_description = models.TextField("Omschrijving in de bron", blank=True, max_length=5000)
     source_url = models.URLField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True, null=True)
 

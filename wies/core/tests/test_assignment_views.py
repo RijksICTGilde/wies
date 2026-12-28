@@ -247,18 +247,20 @@ class AssignmentEditAttributeTest(TestCase):
         assert self.assignment.name == "Test Assignment"
 
     def test_external_source_assignment_not_editable_even_with_permission(self):
-        """External-source (otys_iir) assignments are read-only even with permission."""
+        """On an external-source (otys_iir) assignment the fields beyond name and
+        description stay read-only, even with permission."""
         self.client.force_login(self.user_with_permission)
 
+        owner_id = self.external_assignment.owner_id
         response = self.client.post(
-            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "name"]),
-            {"name": "Attempted Update"},
+            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "owner"]),
+            {"owner": ""},
         )
 
         assert response.status_code == 200
         self.assertContains(response, "geen rechten")
         self.external_assignment.refresh_from_db()
-        assert self.external_assignment.name == "External Assignment"
+        assert self.external_assignment.owner_id == owner_id
 
     def test_a_bdm_can_edit_assignment_owner(self):
         """A Business Manager can edit an assignment they don't own (#392)."""
@@ -311,22 +313,23 @@ class AssignmentEditAttributeTest(TestCase):
         assert self.assignment.name != "Attempted Update"
 
     def test_a_bdm_cannot_edit_external_source_assignment(self):
-        """A Business Manager cannot edit non-wies-sourced assignments: the
-        ``_is_wies_sourced`` gate runs before the role branch."""
+        """A Business Manager keeps a non-wies-sourced assignment's Business Manager
+        to OTYS: the ``_is_wies_sourced`` gate runs before the role branch."""
         admin_user = grant_business_manager(
             User.objects.create_user(email="opdrachtbeheer@rijksoverheid.nl", first_name="O", last_name="B")
         )
         self.client.force_login(admin_user)
 
+        owner_id = self.external_assignment.owner_id
         response = self.client.post(
-            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "name"]),
-            {"name": "Attempted Update"},
+            reverse("inline-edit", args=["assignment", self.external_assignment.public_id, "owner"]),
+            {"owner": ""},
         )
 
         assert response.status_code == 200
         self.assertContains(response, "geen rechten")
         self.external_assignment.refresh_from_db()
-        assert self.external_assignment.name == "External Assignment"
+        assert self.external_assignment.owner_id == owner_id
 
     # ========== Name Field Validation Tests ==========
 
@@ -782,8 +785,8 @@ class AssignmentEditAttributeTest(TestCase):
 
         assert response.status_code == 200
 
-    def test_updates_tab_hidden_for_otys_iir_assignment(self):
-        """For assignments with source='otys_iir' the updates tab is not rendered."""
+    def test_updates_tab_shown_for_otys_iir_assignment(self):
+        """Consultants edit an opdracht from OTYS in Wies too, so it shows its updates."""
         self.client.force_login(self.owner_user)
 
         response = self.client.get(
@@ -792,8 +795,7 @@ class AssignmentEditAttributeTest(TestCase):
         )
 
         assert response.status_code == 200
-        self.assertNotContains(response, 'id="tab-updates"')
-        self.assertNotContains(response, 'id="tab-panel-updates"')
+        self.assertContains(response, 'id="tab-panel-updates"')
 
     def test_updates_tab_shown_for_wies_assignment(self):
         """For assignments with source='wies' the updates tab is rendered."""
@@ -1263,11 +1265,16 @@ class AssignmentDeleteViewTests(TestCase):
         self.assertContains(response, "Verwijder opdracht")
         self.assertContains(response, "Behoud opdracht")
 
-    def test_bdm_owner_cannot_delete_otys_iir_assignment(self):
+    def test_bdm_owner_deletes_otys_iir_assignment(self):
         self.client.force_login(self.owner_user)
         response = self.client.post(self.external_url)
-        assert response.status_code == 403
-        assert Assignment.objects.filter(id=self.external_assignment.id).exists()
+        assert response.status_code == 200
+        assert not Assignment.objects.filter(id=self.external_assignment.id).exists()
+
+    def test_deleting_an_otys_assignment_says_it_returns_with_the_upload(self):
+        self.client.force_login(self.owner_user)
+        response = self.client.get(self.external_url)
+        self.assertContains(response, "anders komt hij bij de volgende upload terug")
 
     def test_change_assignment_holder_cannot_delete(self):
         self.client.force_login(self.admin_user)
@@ -1312,13 +1319,11 @@ class AssignmentDeleteViewTests(TestCase):
         assert response.status_code == 403
         assert Assignment.objects.filter(id=self.assignment.id).exists()
 
-    def test_a_bdm_cannot_delete_otys_iir_assignment(self):
-        """A Business Manager cannot delete non-wies-sourced assignments: the
-        ``_is_wies_sourced`` gate runs before the role branch."""
+    def test_a_bdm_deletes_otys_iir_assignment_they_do_not_own(self):
         admin_user = grant_business_manager(
             User.objects.create_user(email="opdrachtbeheer-del@rijksoverheid.nl", first_name="O", last_name="B")
         )
         self.client.force_login(admin_user)
         response = self.client.post(self.external_url)
-        assert response.status_code == 403
-        assert Assignment.objects.filter(id=self.external_assignment.id).exists()
+        assert response.status_code == 200
+        assert not Assignment.objects.filter(id=self.external_assignment.id).exists()

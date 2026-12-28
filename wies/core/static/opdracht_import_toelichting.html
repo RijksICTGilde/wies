@@ -130,13 +130,25 @@
         project-id, of zonder project-id aan de plaatsing-ids.
       </li>
       <li>
+        <strong>Een aangepaste naam of omschrijving blijft staan.</strong>
+        Consultants kunnen de naam en de omschrijving van hun opdracht in Wies
+        aanpassen, en de taken van hun eigen rol. Een business manager kan dat
+        ook, voor alle rollen. Heeft niemand de naam of de omschrijving
+        aangepast, dan neemt elke upload ze over uit het bestand. Is een van de
+        twee in Wies aangepast, dan laat de upload die voortaan staan. De andere
+        gegevens komen altijd uit het bestand.
+      </li>
+      <li>
         <strong>Plaatsingen op een opdracht uit Wies.</strong> Werkt een ander
         onderdeel in Wies aan dezelfde opdracht, dan zet je de plaatsingen uit
         OTYS bij die opdracht met de kolom <code>Opdracht - Wies-id</code>. De
         opdracht zelf blijft van Wies: naam, omschrijving, periode, business
         manager en opdrachtgevers neemt Wies niet over uit de sheet. Alleen de
-        plaatsingen uit de sheet worden bijgewerkt en zijn in Wies niet te
-        bewerken; de teamleden die in Wies zijn toegevoegd, blijven staan.
+        plaatsingen uit de sheet worden bijgewerkt. Die plaatsingen zijn in Wies
+        niet te bewerken, behalve de taken. Een business manager kan ze wel uit
+        het team verwijderen, maar staan ze bij de volgende upload nog in het
+        bestand, dan komen ze terug. De teamleden die in Wies zijn toegevoegd,
+        blijven staan.
       </li>
       <li>
         Lege velden zijn toegestaan, behalve de opdrachtnaam (op ten minste één
@@ -436,12 +448,17 @@
         nieuwe plaatsingen aan en verwijdert plaatsingen die niet meer in het
         bestand staan. Een opdracht waarvan geen enkele plaatsing meer in het
         bestand staat, verdwijnt ook. Upload daarom altijd de volledige sheet,
-        niet alleen de nieuwe of gewijzigde rijen. Geïmporteerde opdrachten en
-        plaatsingen zijn in Wies zelf niet te bewerken: wijzigingen doe je in de
-        sheet, die je daarna opnieuw uploadt. Een opdracht uit Wies (met een
-        Wies-id) verdwijnt nooit door een upload; alleen de plaatsingen uit de
-        sheet worden verwijderd. Accounts die een eerdere upload aanmaakte,
-        blijven wel bestaan.
+        niet alleen de nieuwe of gewijzigde rijen. De taken horen bij de
+        plaatsing: ze blijven staan als er een andere consultant op komt, en een
+        nieuw plaatsing-id begint zonder taken. Een verwijderde opdracht neemt
+        de naam, de omschrijving en de taken mee die in Wies zijn geschreven.
+        Periode, business manager, opdrachtgevers, rol en consultant wijzig je
+        in de sheet, die je daarna opnieuw uploadt. Een business manager kan een
+        opdracht uit OTYS in Wies verwijderen, maar staat die bij de volgende
+        upload nog in het bestand, dan komt hij terug. Een opdracht uit Wies
+        (met een Wies-id) verdwijnt nooit door een upload; alleen de plaatsingen
+        uit de sheet worden verwijderd. Accounts die een eerdere upload
+        aanmaakte, blijven wel bestaan.
       </li>
       <li>
         <strong>Fouten slaan alleen die opdracht over.</strong> Bevat een rij

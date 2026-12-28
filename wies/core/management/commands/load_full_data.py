@@ -1050,14 +1050,19 @@ def generate(profile: Profile, *, write=lambda msg: None) -> None:  # noqa: C901
         is_active = rng.random() < ACTIVE_RATIO
         start, end = active_dates(rng, today) if is_active else historic_dates(rng, today)
 
+        # Drawn in this order so a seed keeps making the same data.
+        name = generate_assignment_name(rng)
+        owner = rng.choice(business_manager_colleagues)
+        source = weighted_choice(rng, SOURCE_WEIGHTS)
         assignment = Assignment.objects.create(
-            name=generate_assignment_name(rng),
+            name=name,
             start_date=start,
             end_date=end,
             extra_info="",
-            owner=rng.choice(business_manager_colleagues),
-            source=weighted_choice(rng, SOURCE_WEIGHTS),
+            owner=owner,
+            source=source,
             source_id="",
+            source_name=name if source != "wies" else "",
         )
         assignments.append(assignment)
         # A couple of audit events per assignment so the events routes have data.
