@@ -53,79 +53,79 @@
         {% set exact_period %}
           {%- if assignment.start_date and assignment.end_date %}{{ assignment.start_date|datum_nl }} t/m {{ assignment.end_date|datum_nl }}
           {%- elif assignment.start_date %}Vanaf {{ assignment.start_date|datum_nl }}
-        {%- elif assignment.end_date %}t/m {{ assignment.end_date|datum_nl }}{% endif -%}
-      {% endset %}
-      {# "Afgelopen" belongs to the dates, so it follows them on the same line,
+          {%- elif assignment.end_date %}t/m {{ assignment.end_date|datum_nl }}{% endif -%}
+        {% endset %}
+        {# "Afgelopen" belongs to the dates, so it follows them on the same line,
          as it does on a team row. A supporting-text slot would drop it to a
          line of its own, where it reads as a second value. The privacy note is
          not about the dates and stays by the opdracht's name. #}
-      <p>
-        <span class="wies-cv__period">
-          <span title="{{ exact_period|trim }}">
-            {%- if assignment.start_date and assignment.end_date %}{{ assignment.start_date|datum_nl("b Y") }} t/m {{ assignment.end_date|datum_nl("b Y") }}
-            {%- elif assignment.start_date %}Vanaf {{ assignment.start_date|datum_nl("b Y") }}
-            {%- elif assignment.end_date %}t/m {{ assignment.end_date|datum_nl("b Y") }}
-    {%- else %}Geen periode opgegeven{% endif -%}
-      </span>
-      {% if assignment.period_label %}
-        <nldd-tag size="sm" text="{{ assignment.period_label }}"></nldd-tag>
-      {% endif %}
-      </span>
-      </p>
-      </nldd-text-cell>
-      </nldd-list-item>
-      {# The pencil opens the same sheet the team row offers as "Mijn taken
+        <p>
+          <span class="wies-cv__period">
+            <span title="{{ exact_period|trim }}">
+              {%- if assignment.start_date and assignment.end_date %}{{ assignment.start_date|datum_nl("b Y") }} t/m {{ assignment.end_date|datum_nl("b Y") }}
+              {%- elif assignment.start_date %}Vanaf {{ assignment.start_date|datum_nl("b Y") }}
+              {%- elif assignment.end_date %}t/m {{ assignment.end_date|datum_nl("b Y") }}
+              {%- else %}Geen periode opgegeven{% endif -%}
+            </span>
+            {% if assignment.period_label %}
+              <nldd-tag size="sm" text="{{ assignment.period_label }}"></nldd-tag>
+            {% endif %}
+          </span>
+        </p>
+        </nldd-text-cell>
+        </nldd-list-item>
+        {# The pencil opens the same sheet the team row offers as "Mijn taken
          wijzigen". An empty Taken still gets its row, so the pencil is there
          to fill it in. #}
-      {% if taken %}
-        <nldd-list-item>
-        <nldd-text-cell width="120px" text="Taken" vertical-alignment="top"></nldd-text-cell>
-        <nldd-spacer-cell size="8"></nldd-spacer-cell>
-        {# A plain cell: the role blocks and their toggle are block content, which
+        {% if taken %}
+          <nldd-list-item>
+          <nldd-text-cell width="120px" text="Taken" vertical-alignment="top"></nldd-text-cell>
+          <nldd-spacer-cell size="8"></nldd-spacer-cell>
+          {# A plain cell: the role blocks and their toggle are block content, which
            a text cell's slot does not take. #}
-        <nldd-cell width="full" vertical-alignment="top">
-        <div class="wies-cell-text">
-          {% if taken.preview %}
-            {# Closed, the text is clamped: one role keeps its formatting over
+          <nldd-cell width="full" vertical-alignment="top">
+          <div class="wies-cell-text">
+            {% if taken.preview %}
+              {# Closed, the text is clamped: one role keeps its formatting over
              five lines, several run together as plain words over three, so
              what is cut off is visibly cut off and "Toon meer" names what it
              reveals. Open, the per-role blocks below take over. #}
-            {% if taken.formatted %}
-              <nldd-rich-text class="wies-cv__preview wies-cv__preview--formatted" spacing="flat" data-clamp-preview{% if taken.open %} hidden{% endif %}>{{ taken.blocks[0].text|markdown }}</nldd-rich-text>
-            {% else %}
-              <p class="wies-cv__preview"
-                 data-clamp-preview{% if taken.open %}
-                 hidden{% endif %}>{{ taken.preview }}</p>
-            {% endif %}
-            <div class="wies-cv__more"{% if not taken.open %} hidden{% endif %}>
-              {% for block in taken.blocks %}
-                <div class="wies-cv__role-block">
-                  {% if block.label %}<p class="wies-cv__role-label">{{ block.label }}</p>{% endif %}
-                  <div class="wies-role-description">
-                    <nldd-rich-text spacing="flat">{{ block.text|markdown }}</nldd-rich-text>
+              {% if taken.formatted %}
+                <nldd-rich-text class="wies-cv__preview wies-cv__preview--formatted" spacing="flat" data-clamp-preview{% if taken.open %} hidden{% endif %}>{{ taken.blocks[0].text|markdown }}</nldd-rich-text>
+              {% else %}
+                <p class="wies-cv__preview"
+                   data-clamp-preview{% if taken.open %}
+                   hidden{% endif %}>{{ taken.preview }}</p>
+              {% endif %}
+              <div class="wies-cv__more"{% if not taken.open %} hidden{% endif %}>
+                {% for block in taken.blocks %}
+                  <div class="wies-cv__role-block">
+                    {% if block.label %}<p class="wies-cv__role-label">{{ block.label }}</p>{% endif %}
+                    <div class="wies-role-description">
+                      <nldd-rich-text spacing="flat">{{ block.text|markdown }}</nldd-rich-text>
+                    </div>
                   </div>
-                </div>
-              {% endfor %}
-            </div>
-            {# The toggle belongs under the text it unfolds, not in a row of its
+                {% endfor %}
+              </div>
+              {# The toggle belongs under the text it unfolds, not in a row of its
              own: a lone button in an empty row reads as if it were a value.
              A short text fits three lines on a wide panel, but not on a narrow
              screen: cv_clamp.js shows the toggle once the clamp cuts. #}
-            <nldd-button class="wies-cv__toggle" size="sm" appearance="accent-transparent" start-icon="{{ 'chevron-up' if taken.open else 'chevron-down' }}" text="{{ 'Toon minder' if taken.open else 'Toon meer' }}"{% if taken.open %} expanded{% endif %} accessible-label="{{ 'Toon minder' if taken.open else 'Toon meer' }} taken bij {{ assignment.name }}" data-toggle-object="taken bij {{ assignment.name }}" data-action="toggle-card"{% if not taken.has_more %} data-reveal-when-clamped hidden{% endif %}></nldd-button>
-          {% else %}
-            <span class="wies-text-secondary">Niet ingevuld</span>
-          {% endif %}
-        </div>
-        </nldd-cell>
-        {% if taken.edit_url %}
-          <nldd-spacer-cell size="8"></nldd-spacer-cell>
-          <nldd-cell vertical-alignment="top">
-          <nldd-icon-button class="wies-cv__edit" size="sm" icon="edit" text="{{ taken.edit_label }}" hx-get="{{ taken.edit_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
+              <nldd-button class="wies-cv__toggle" size="sm" appearance="accent-transparent" start-icon="{{ 'chevron-up' if taken.open else 'chevron-down' }}" text="{{ 'Toon minder' if taken.open else 'Toon meer' }}"{% if taken.open %} expanded{% endif %} accessible-label="{{ 'Toon minder' if taken.open else 'Toon meer' }} taken bij {{ assignment.name }}" data-toggle-object="taken bij {{ assignment.name }}" data-action="toggle-card"{% if not taken.has_more %} data-reveal-when-clamped hidden{% endif %}></nldd-button>
+            {% else %}
+              <span class="wies-text-secondary">Niet ingevuld</span>
+            {% endif %}
+          </div>
           </nldd-cell>
+          {% if taken.edit_url %}
+            <nldd-spacer-cell size="8"></nldd-spacer-cell>
+            <nldd-cell vertical-alignment="top">
+            <nldd-icon-button class="wies-cv__edit" size="sm" icon="edit" text="{{ taken.edit_label }}" hx-get="{{ taken.edit_url }}" hx-target="#side-panel-content" hx-swap="innerHTML" hx-push-url="false"></nldd-icon-button>
+            </nldd-cell>
+          {% endif %}
+          </nldd-list-item>
         {% endif %}
-        </nldd-list-item>
-      {% endif %}
-      </nldd-list>
+        </nldd-list>
       </li>
     {% endfor %}
   </ul>
